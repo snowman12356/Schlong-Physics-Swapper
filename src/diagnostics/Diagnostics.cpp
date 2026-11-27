@@ -66,6 +66,7 @@ Snapshot Scan(std::int64_t nowMs)
     result.physicsEditorLoaded = ModuleLoaded(L"PhysicsEditor.dll");
     result.autoPhysicsResetLoaded = ModuleLoaded(L"AutoSMPReset.dll") ||
         ModuleLoaded(L"AutoPhysicsReset.dll") || ModuleLoaded(L"AutoPhysicsResetNG.dll");
+    result.gpuSmpPhysicsLoaded = ModuleLoaded(L"GPUSMPPhysicsNG.dll");
     result.softbodyLoaded = SoftbodyLoaded();
     result.crashLoggerLoaded = ModuleLoaded(L"CrashLogger.dll");
 

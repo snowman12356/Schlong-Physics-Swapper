@@ -62,6 +62,15 @@ also in git history and the vault dev logs).
 
 - **Branch:** `codex/codebase-rework`. The 2.3.0.5 work below was committed on 2026-11-26 as
   one checkpoint on top of `558a7ef` (2.3.0.4 reverted to 2.3.0.3); see `git log`. Not pushed.
+- **GPU SMP Physics NG detection (2026-11-27, installed 21:48, not checked in game):** SPS now
+  detects `GPUSMPPhysicsNG.dll` (diagnostics flag, menu warning, SPS-023, hint on SPS-022, support
+  report field). Detection and messaging only; no state or serialization change. Basis: FSMP 4.1.1
+  `TogglePhysics` only edits bones on its own CPU systems, so a mesh claimed by the GPU plugin
+  probably returns all false (the 0/6 message). Inference, not confirmed. Also fixed menu status
+  wording and shortened the arousal slider tooltips. DLL `3B8BADCF...C947`, ZIP `2A33D4F4...9D2A`.
+  Installed with Skyrim closed, 17 files hash-verified, rollback
+  `out/backups/testmod-before-gpusmp-detect-20261127-214841` (54 files). A crash log from the
+  test session was in `SMPFixes.dll` (`ProcessDirtyActors`), not SPS or the GPU plugin.
 - **Soft recovery coordinator moved to a controller (2026-11-26, installed 17:20, not checked in game):**
   `src/controllers/SoftRecoveryCoordinator.{h,cpp}` holds the round state and decisions
   (merge, quiet period, scene settle, max and long waits, dispatch-failure bound) and the

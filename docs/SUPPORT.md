@@ -35,11 +35,9 @@ SOFTBODY is detected automatically. SPS waits for its SexLab/OStim genital XML
 reloads to finish and then restores the selected physics owner. Most users
 should keep **I have my own compatible physics**. Alternatively choose **Use my
 personal physics** for the supplied general six-bone profile, or **Use my
-SOFTBODY physics** when GT SOFTBODY 3.37.2 is also installed. **Use my SOFTBODY
-physics (no body collision)** is the same profile without shaft and ball
-collision against the thighs, pelvis and virtual ground (choose one, not both).
-All supplied choices support compatible SOS, TNG and UBE six-bone meshes. For
-either SOFTBODY choice, make SPS win MO2 conflicts for
+SOFTBODY physics** when GT SOFTBODY 3.37.2 is also installed (a heavier, more
+natural hang). All supplied choices support compatible SOS, TNG and UBE
+six-bone meshes. For the SOFTBODY choice, make SPS win MO2 conflicts for
 `MaleGenitals.xml`, `MaleGenitalsSoft.xml` and `MaleGenitalsToAnus.xml`; another
 winning copy can make the soft shaft rigid or prevent the erect angle from
 appearing. The diagnostic report records whether SOFTBODY was found but cannot
@@ -91,6 +89,9 @@ bridge scripts together.
   HDT-SMP may have answered for the first-person skeleton, or the equipped
   genital XML has no SMP shaft. Run `smp reset` in the console if the shaft
   looks wrong.
+- `SPS-023`: GPU SMP Physics NG is loaded. It claims chain meshes, and FSMP's
+  per-bone switch may not reach a mesh it owns, so SMP can look unproven on the
+  shaft. In its menu (Claims page) keep the schlong XML files with hdtSMP64.
 
 ## Suggested pinned Nexus post
 

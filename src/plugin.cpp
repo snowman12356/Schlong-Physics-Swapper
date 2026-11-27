@@ -174,6 +174,7 @@ void QuerySexLab();
 void QuerySexLabRole();
 void QueryOStimRole();
 void RefreshDiagnostics();
+std::string GpuSmpHint();
 void RefreshPlayerBoneDiagnostics();
 void Save(bool clearLegacyMarker);
 bool PapyrusReadyForDispatch();
@@ -1010,6 +1011,8 @@ std::vector<std::pair<std::string, std::string>> SuggestedFixes(const Diagnostic
         fixes.emplace_back("SPS-015", "OStim is installed but the optional SPS OStim bridge is missing. Reinstall SPS and select OStim support if you want SPS to follow OStim roles.");
     if (d.sosPhysicsManagerLoaded)
         fixes.emplace_back("SPS-016", "SOS Physics Manager is enabled and can fight SPS for control. Disable SOSPhysicsManager.esp while using SPS.");
+    if (d.gpuSmpPhysicsLoaded)
+        fixes.emplace_back("SPS-023", "GPU SMP Physics NG is loaded. It can take over the shaft mesh and ignore SPS's per-bone switching. In its menu, keep the schlong XML files with hdtSMP64.");
     if (d.physicsEditorLoaded)
         fixes.emplace_back("SPS-014", "Physics Editor is loaded. It can stay installed, but disable its schlong controls if SPS changes unexpectedly.");
     if (playerContext.physics.failures.load() > 0)
@@ -1898,7 +1901,7 @@ void RetrySoftBake(std::string_view reason) {
         RequestSoftRecovery(reason, true);
     else
         Record("SPS-022: The soft rest rebuild could not be proven after several attempts; "
-            "if the shaft looks wrong, run smp reset in the console or use Repair physics", true);
+            "if the shaft looks wrong, run smp reset in the console or use Repair physics." + GpuSmpHint(), true);
 }
 
 // An SMP handoff whose proof is short gets at most two plain re-checks
@@ -1918,7 +1921,7 @@ void FollowUpSmpProof(const SPS::Controllers::OwnershipCompletion& completion) {
         RequestSoftRecovery("an SMP handoff that was not proven", false);
     } else if (followUp == FollowUp::giveUp) {
         Record("SPS-022: SMP could not be proven on the player's shaft after two re-checks; FSMP may be "
-            "answering for the first-person skeleton. If the shaft looks wrong, run smp reset in the console", true);
+            "answering for the first-person skeleton. If the shaft looks wrong, run smp reset in the console." + GpuSmpHint(), true);
     }
 }
 
@@ -3023,16 +3026,30 @@ void StartPolling() {
     });
 }
 
+std::atomic<bool> gpuSmpWarningShown{ false };
+
+// Appended to SPS-022: GPU SMP Physics NG claims chain meshes and FSMP's per-bone
+// switch does not reach them, so it is the first thing to rule out.
+std::string GpuSmpHint() {
+    bool loaded;
+    { std::scoped_lock lock(diagnosticsLock); loaded = diagnostics.gpuSmpPhysicsLoaded; }
+    return loaded ? " GPU SMP Physics NG is loaded: keep the schlong XML files with hdtSMP64 in its menu." : std::string();
+}
+
 void RefreshDiagnostics() {
     Diagnostics result = SPS::Diagnostics::Scan(NowMs());
     const bool incompatibleFsmp = result.fsmpModuleLoaded && !result.fsmpActorApiAvailable;
     const bool missingFsmpBridge = result.fsmpActorApiAvailable && !result.fsmpBridgePresent;
+    const bool gpuSmp = result.gpuSmpPhysicsLoaded;
     { std::scoped_lock lock(diagnosticsLock); diagnostics = std::move(result); }
     Record("Compatibility health check completed");
     if (incompatibleFsmp && !fsmpCompatibilityWarningShown.exchange(true))
         Record("SPS-003: Faster HDT-SMP is too old for SPS. Update to FSMP 4.0.1 or newer.", true);
     else if (missingFsmpBridge && !fsmpCompatibilityWarningShown.exchange(true))
         Record("SPS-021: The SPS FSMP bridge is missing. Reinstall SPS and let it replace the previous version.", true);
+    if (gpuSmp && !gpuSmpWarningShown.exchange(true))
+        Record("SPS-023: GPU SMP Physics NG is loaded. If SMP cannot be proven on the shaft, keep the schlong XML "
+            "files with hdtSMP64 in its menu (Claims page).", true);
 }
 
 void RefreshPlayerBoneDiagnostics() {
@@ -3619,7 +3636,7 @@ void __stdcall RenderOverview() {
                 playerArousalEditing = false;
             }
             if (ImGuiMCP::IsItemHovered() && !playerArousalEditing)
-                ImGuiMCP::SetTooltip("Drag to set the player's arousal. Writes the real OSL Aroused value when you let go; OSL can change it again afterwards.");
+                ImGuiMCP::SetTooltip("Drag to set arousal. Applied when you let go.");
         } else {
             const auto arousalText = arousalController.Valid() ?
                 fmt::format("{:.0f} / 100  {}", arousalController.Value(), suffix) :
@@ -4059,7 +4076,7 @@ void __stdcall RenderNPCs() {
         if (ImGuiMCP::SmallButton(fmt::format("Remove###sps-managed-remove-{:08X}", actor.formID).c_str()))
             queueRemove(actor.formID);
         if (Menu::BeginRows(fmt::format("##sps-npc-rows-{:08X}", actor.formID).c_str())) {
-            Menu::Row("Arousal", oslReady ? "Writes the real OSL Aroused value when you let go. OSL can change it again afterwards." : nullptr);
+            Menu::Row("Arousal", oslReady ? "Drag to set arousal. Applied when you let go." : nullptr);
             if (oslReady) {
                 auto& slider = managedSliders[actor.formID];
                 if (!slider.editing && actor.arousal) slider.value = *actor.arousal;
@@ -4296,6 +4313,8 @@ void __stdcall RenderHelp() {
         Menu::Warn("SexLab Aroused Redux: turn off Enable SOS so Redux does not fight SPS for the player's angle.");
     if (d.sosPhysicsManagerLoaded)
         Menu::Error("SOS Physics Manager is enabled. Disable it: it controls the same schlong physics as SPS.");
+    if (d.gpuSmpPhysicsLoaded)
+        Menu::Warn("GPU SMP Physics NG is loaded. If SMP is not proven on the shaft, open its menu and keep the schlong XML files with hdtSMP64.");
     if (d.physicsEditorLoaded)
         Menu::Warn("Physics Editor is installed. Disable its schlong controls if SPS changes unexpectedly.");
     if (d.autoPhysicsResetLoaded)
@@ -4388,9 +4407,9 @@ void __stdcall RenderHelp() {
             Menu::StatusRow("Soft physics", !d.fsmpModuleLoaded ? "Faster HDT-SMP is missing" :
                 (!d.fsmpActorApiAvailable ? "FSMP is too old - update to 4.0.1+" :
                     (!d.fsmpBridgePresent ? "SPS FSMP bridge is missing - reinstall SPS" :
-                        (ownership.smpConnected ? "SMP - commands accepted" : "SMP found - not tested yet"))),
+                        (ownership.smpConnected ? "SMP - in control, commands accepted" : "SMP found - not in control right now"))),
                 !d.fsmpModuleLoaded || !d.fsmpActorApiAvailable || !d.fsmpBridgePresent ? 0 : (ownership.smpConnected ? 2 : 1));
-            Menu::StatusRow("Erect physics", d.cbpcModuleLoaded ? (ownership.cbpcConnected ? "CBPC - commands accepted" : "CBPC found - not tested yet") :
+            Menu::StatusRow("Erect physics", d.cbpcModuleLoaded ? (ownership.cbpcConnected ? "CBPC - in control, commands accepted" : "CBPC found - not in control right now") :
                 "CBPC is missing", d.cbpcModuleLoaded ? (ownership.cbpcConnected ? 2 : 1) : 0);
             if (ownership.smpDriftDetections > 0)
                 Menu::StatusRow("SMP drift", fmt::format("Recovered {} time(s); {} of 6 bones had resumed",
