@@ -68,7 +68,13 @@ also in git history and the vault dev logs).
   `SexLabRegistry` (checked in its sources). `SexLabClassicLoaded()` (SexLab.esm without
   `SexlabRegistry.pex`) now makes SPS follow scene start/end through the existing
   `ReadActorSceneState`, skip role queries (PPA role if installed, then the unknown-role setting), skip SexLab sex reads and
-  refuse futa writes. No bridge or pex change, no ABI bump, no save data change. DLL `BFB97D6E...1812`.
+  refuse futa writes. No bridge or pex change, no ABI bump, no save data change. Then
+  `SexLabUnknownRole` gained 3 = automatic (default: keep current, CBPC on classic SexLab; an
+  explicit 0-2 still wins) and the V5 API gained `kStateRoleUnsupported` (validFlags bit 4) for
+  scenes that cannot report a role; SPS Arousal Morphs does not read it yet. Installed 2026-11-29
+  with Skyrim closed, 18 files hash-verified, DLL `CC3BFA4A...2114`, ZIP `B6079602...2512`,
+  rollback `out/backups/testmod-before-classicsexlab-20261129-142324` (54 files). The test mod
+  INI keeps `SexLabUnknownRole=0`. Not tested with a real classic SexLab install.
 - **GPU SMP Physics NG detection (2026-11-27, installed 21:48, not checked in game):** SPS now
   detects `GPUSMPPhysicsNG.dll` (diagnostics flag, menu warning, SPS-023, hint on SPS-022, support
   report field). Detection and messaging only; no state or serialization change. Basis: FSMP 4.1.1
