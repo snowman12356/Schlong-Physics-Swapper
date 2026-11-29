@@ -99,10 +99,17 @@ the state from immediately before the scene is retained: flaccid stays flaccid
 and hard stays hard. The player uses CBPC while penetrating or having their
 penis serviced.
 
+The original SexLab Framework 1.6x (not P+) is supported for scene start and
+end only. It has no interaction, futa or sex-lookup calls, so roles come from
+Procedural Penis Animations when it is installed, and otherwise from your
+"unknown role" setting, and the futa controls are switched off. Install SexLab P+ for
+role following and futa.
+
 The Scenes page can change bottom/receiving behaviour to follow live arousal,
 always use SMP, or always use CBPC. Keeping the pre-scene state is the default.
 Unknown or unregistered stages keep the current engine by default, preventing
-visible pops. Normal arousal control resumes after a configurable delay.
+visible pops; with the original (classic) SexLab Framework, which reports no
+roles, they use CBPC (erect). The "unknown role" setting can force either. Normal arousal control resumes after a configurable delay.
 
 OStim Standalone support is optional and experimental. When its FOMOD option is
 installed, SPS listens for player OStim scenes and checks whether the player is

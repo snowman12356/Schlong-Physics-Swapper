@@ -52,6 +52,7 @@ Snapshot Scan(std::int64_t nowMs)
     result.cbpcModuleLoaded = ModuleLoaded(L"cbp.dll");
     result.sexLabModuleLoaded = ModuleLoaded(L"SexLabUtil.dll");
     result.sexLabPluginLoaded = PluginLoaded({ "SexLab.esm" });
+    result.sexLabClassic = SexLabClassicLoaded();
     result.sexLabRoleBridgePresent = fs::exists("Data/Scripts/SPS_SexLabBridge.pex");
     result.ostimPluginLoaded = PluginLoaded({ "OStim.esp" }) || ModuleLoaded(L"OStim.dll");
     result.ostimRoleBridgePresent = fs::exists("Data/Scripts/SPS_OStimBridge.pex");

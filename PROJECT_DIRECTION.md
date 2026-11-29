@@ -62,6 +62,13 @@ also in git history and the vault dev logs).
 
 - **Branch:** `codex/codebase-rework`. The 2.3.0.5 work below was committed on 2026-11-26 as
   one checkpoint on top of `558a7ef` (2.3.0.4 reverted to 2.3.0.3); see `git log`. Not pushed.
+- **Classic SexLab minimal path (2026-11-29, installed, not checked in game):** SPS targets
+  SexLab P+. The original SexLab Framework 1.6x (eeveelo/SexLab) lacks `GetThreadID`,
+  `IsInteractionRegistered`, `HasActiveInteractionAny`, `TreatAsFuta`, `ClearForcedSex` and
+  `SexLabRegistry` (checked in its sources). `SexLabClassicLoaded()` (SexLab.esm without
+  `SexlabRegistry.pex`) now makes SPS follow scene start/end through the existing
+  `ReadActorSceneState`, skip role queries (PPA role if installed, then the unknown-role setting), skip SexLab sex reads and
+  refuse futa writes. No bridge or pex change, no ABI bump, no save data change. DLL `BFB97D6E...1812`.
 - **GPU SMP Physics NG detection (2026-11-27, installed 21:48, not checked in game):** SPS now
   detects `GPUSMPPhysicsNG.dll` (diagnostics flag, menu warning, SPS-023, hint on SPS-022, support
   report field). Detection and messaging only; no state or serialization change. Basis: FSMP 4.1.1

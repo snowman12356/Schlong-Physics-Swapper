@@ -28,6 +28,10 @@ bool SosAeNativeLoaded();
 bool TngLoaded();
 bool LegacySosLoaded();
 bool SoftbodyLoaded();
+// SexLab.esm is loaded but SexLab P+'s SexlabRegistry script is not: the original
+// SexLab Framework 1.6x, which lacks the interaction, futa and registry calls
+// SPS_SexLabBridge makes. SPS then only follows scene start and end.
+bool SexLabClassicLoaded();
 bool PositionBackendAvailable();
 std::string PositionBackendName();
 // True when Data/Scripts/SPS_PositionBridge.pex exists. Cached once frozen.

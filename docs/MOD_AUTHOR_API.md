@@ -144,8 +144,10 @@ thread. Nothing in V1-V3 changed, except that `IsActorInScene` for the player is
 true while Accurate Penetration is reporting a scene.
 
 **Scene role.** `GetActorSceneRole(formID, SceneRole*)` gives `Unknown`, `Receiving`
-or `Penetrating`. It works without Accurate Penetration: OStim and SexLab roles are
-used first, then PPA's. `Unknown` is a successful answer (no scene, role not reported
+or `Penetrating`. It works without Accurate Penetration: OStim and SexLab P+ roles are
+used first, then PPA's. The original (classic) SexLab Framework gives no role, so with
+it the player's role comes from PPA when that is installed, and is `Unknown` otherwise.
+`Unknown` is a successful answer (no scene, role not reported
 yet, or not identified). Asking keeps SPS's SexLab/OStim role queries running for 30
 seconds even if the user has role switching off. The role needs SPS's SexLab/OStim
 scene override enabled, as scene detection does. NPCs return `UnsupportedActor`.
@@ -196,14 +198,14 @@ accept only the player. Call on the game thread.
 
 | Call | Notes |
 |---|---|
-| `GetActorState(formID, ActorStateSnapshot*)` | The player or any loaded actor. Pass a snapshot with `apiVersion = kVersionV5` and `size = sizeof(ActorStateSnapshot)`. `validFlags` says which fields are real (`kStatePhysicsValid`, `kStateArousalValid`, `kStateSceneValid`, `kStateRoleValid`); ignore a field whose bit is clear. Physics (`state`, `source`) is only valid for the player and managed NPCs; `managed` is 1 for those. An actor that is not loaded returns `UnsupportedActor`. |
+| `GetActorState(formID, ActorStateSnapshot*)` | The player or any loaded actor. Pass a snapshot with `apiVersion = kVersionV5` and `size = sizeof(ActorStateSnapshot)`. `validFlags` says which fields are real (`kStatePhysicsValid`, `kStateArousalValid`, `kStateSceneValid`, `kStateRoleValid`); ignore a field whose bit is clear. With classic SexLab it also sets `kStateRoleUnsupported` (an additive V5 bit) while the actor is in a scene: the framework cannot report a role at all, so treat that like an older SPS with no role information instead of waiting for one. It is not set while SexLab P+, OStim or Accurate Penetration can report a role, so a role that is only not identified yet stays plain `Unknown`. Physics (`state`, `source`) is only valid for the player and managed NPCs; `managed` is 1 for those. An actor that is not loaded returns `UnsupportedActor`. |
 | `GetAnyActorSceneRole(formID, SceneRole*)` | Like V4 `GetActorSceneRole` but also for loaded NPCs. The first NPC call returns `NotReady` while SPS asks SexLab/OStim (about a second); answers are cached and refresh about once a second, like `IsActorInScene`. `Unknown` is a successful answer. |
 | `RegisterNpcEventListener` / `UnregisterNpcEventListener` | `ActorEvent` for **managed NPCs only**, with `actorFormID` set to the NPC: `ArousalChanged` (arousal moved by 0.5 or more) and `SceneChanged` (`inScene` or `role` changed). |
 
 NPC events come from SPS's NPC service tick (about once a second), on the game thread,
 so they are not instant. The role comes from OStim first, then SexLab's directional
 interactions (the same test the player role uses). A scene that only OSL Aroused
-reports has no role, so `role` stays `Unknown`. NPC reads need the matching SPS Papyrus
+reports, or that runs on classic SexLab, has no role, so `role` stays `Unknown`. NPC reads need the matching SPS Papyrus
 bridges (`SPS_PositionBridge` v7; `SPS_SexLabBridge` v6 or newer for SexLab; the optional
 `SPS_OStimBridge` v4 for OStim). With an
 older bridge, NPC scene and role reads stay `NotReady`.

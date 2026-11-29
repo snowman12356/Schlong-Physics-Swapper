@@ -101,6 +101,8 @@ bool SexLabSceneWantsCBPC(const Settings& settings, const SexLabDecisionState& s
     if (!state.active) {
         return state.currentCBPC;
     }
+    // 3 = automatic: keep the current owner, except classic SexLab (no roles) uses CBPC.
+    const int unknownRole = settings.sexLabUnknownRole == 3 ? (state.classic ? 2 : 0) : settings.sexLabUnknownRole;
 
     if (state.roleValid) {
         if (state.role == SceneRole::receiving) {
@@ -109,10 +111,10 @@ bool SexLabSceneWantsCBPC(const Settings& settings, const SexLabDecisionState& s
         if (state.role == SceneRole::penetrating) {
             return true;
         }
-        if (settings.sexLabUnknownRole == 1) {
+        if (unknownRole == 1) {
             return false;
         }
-        if (settings.sexLabUnknownRole == 2) {
+        if (unknownRole == 2) {
             return true;
         }
         return state.currentCBPC;
@@ -125,10 +127,10 @@ bool SexLabSceneWantsCBPC(const Settings& settings, const SexLabDecisionState& s
             return BottomWantsCBPC(settings, state);
         }
     }
-    if (settings.sexLabUnknownRole == 1) {
+    if (unknownRole == 1) {
         return false;
     }
-    if (settings.sexLabUnknownRole == 2) {
+    if (unknownRole == 2) {
         return true;
     }
     return state.currentCBPC;

@@ -91,7 +91,8 @@ void Notify(std::string text, std::int64_t allowedAfterMs)
 
 bool ReadSexLab()
 {
-    return PluginLoaded({ "SexLab.esm" }) &&
+    // Classic SexLab has no SexLabRegistry to read sex from.
+    return PluginLoaded({ "SexLab.esm" }) && !SexLabClassicLoaded() &&
         std::filesystem::exists("Data/Scripts/SPS_SexLabBridge.pex");
 }
 
@@ -207,6 +208,12 @@ void Describe(std::uint32_t formID, bool readSos, bool readSexLab, std::uint64_t
 void SendFuta(std::uint32_t formID, bool futa, bool reapply, std::uint64_t session,
     std::int64_t allowedAfterMs, std::int64_t now)
 {
+    if (SexLabClassicLoaded()) {
+        // Classic SexLab has no futa override; the bridge call would do nothing and report success.
+        SKSE::log::warn("{} ({:08X}): SexLab futa is not available on classic SexLab", NameOf(formID), formID);
+        if (!reapply) Notify("Classic SexLab has no futa override", allowedAfterMs);
+        return;
+    }
     const bool sent = DispatchStaticWithCallback("SPS_SexLabBridge", "SetActorFuta",
         allowedAfterMs, now,
         MakeCallback([formID, futa, reapply, session, allowedAfterMs](const RE::BSScript::Variable& result) {

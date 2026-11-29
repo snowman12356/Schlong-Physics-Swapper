@@ -412,8 +412,11 @@ bool QueryActorSceneRole(Controllers::ActorWorkLease lease, RE::Actor* actor,
     if (!completion || !TargetReady(lease, actor, allowedAfterMs)) return false;
     const auto sources = AvailableSceneSources(allowedAfterMs);
     if (!sources) return false;
+    // Classic SexLab has no role information, so only OStim can describe one.
+    auto roleSources = *sources;
+    if (SexLabClassicLoaded()) roleSources.sexLab = false;
     // Only SexLab and OStim describe a role; OSL has no such concept.
-    if (!sources->sexLab && !sources->ostim) return false;
+    if (!roleSources.sexLab && !roleSources.ostim) return false;
     const auto now = NowMs();
     const auto handle = actor->GetHandle();
     const auto token = CreatePhysicsOperationToken();
@@ -426,7 +429,7 @@ bool QueryActorSceneRole(Controllers::ActorWorkLease lease, RE::Actor* actor,
             })
     };
     if (DispatchStaticWithCallback("SPS_PositionBridge", "GetActorSceneRole", allowedAfterMs, now,
-            std::move(callback), RE::BSFixedString(token), sources->sexLab, sources->ostim)) return true;
+            std::move(callback), RE::BSFixedString(token), roleSources.sexLab, roleSources.ostim)) return true;
     requests.Discard(token);
     return false;
 }

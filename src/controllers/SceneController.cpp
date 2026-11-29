@@ -35,11 +35,13 @@ const char* RoleName(int role)
 
 class SexLabCallback final : public RE::BSScript::IStackCallbackFunctor {
 public:
-    SexLabCallback(SceneController& owner, std::uint64_t generation) :
-        owner_(owner), generation_(generation) {}
+    SexLabCallback(SceneController& owner, std::uint64_t generation, bool sceneState = false) :
+        owner_(owner), generation_(generation), sceneState_(sceneState) {}
     void operator()(RE::BSScript::Variable result) override
     {
-        const int value = result.IsInt() ? result.GetSInt() : -2;
+        int value = result.IsInt() ? result.GetSInt() : -2;
+        // ReadActorSceneState: 0 unavailable, 1 clear, 2 active.
+        if (sceneState_) value = value == 2 ? 0 : value == 1 ? -1 : -2;
         if (auto* tasks = SKSE::GetTaskInterface()) {
             tasks->AddTask([owner = &owner_, generation = generation_, value] {
                 owner->AcceptSexLabResult(generation, value);
@@ -51,6 +53,7 @@ public:
 private:
     SceneController& owner_;
     std::uint64_t generation_;
+    bool sceneState_;
 };
 
 class SexLabRoleCallback final : public RE::BSScript::IStackCallbackFunctor {
@@ -163,11 +166,25 @@ void SceneController::QuerySexLab()
         return;
     }
     const auto generation = state_.sexLab.queryGeneration.fetch_add(1) + 1;
-    auto* args = RE::MakeFunctionArguments();
-    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback{
-        new SexLabCallback(*this, generation)
-    };
-    if (!vm->DispatchStaticCall("SPS_SexLabBridge", "GetPlayerThreadID", args, callback)) {
+    // Classic SexLab has no GetThreadID(); its scene state call exists in both
+    // versions and only "active or not" is needed (thread 0 stands for active).
+    bool sent = false;
+    if (Runtime::SexLabClassicLoaded()) {
+        if (auto* player = RE::PlayerCharacter::GetSingleton()) {
+            RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback{
+                new SexLabCallback(*this, generation, true)
+            };
+            sent = vm->DispatchStaticCall("SPS_SexLabBridge", "ReadActorSceneState",
+                RE::MakeFunctionArguments(static_cast<RE::Actor*>(player)), callback);
+        }
+    } else {
+        RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback{
+            new SexLabCallback(*this, generation)
+        };
+        sent = vm->DispatchStaticCall("SPS_SexLabBridge", "GetPlayerThreadID",
+            RE::MakeFunctionArguments(), callback);
+    }
+    if (!sent) {
         state_.sexLab.queryPending.store(false);
         state_.sexLab.valid.store(false);
         state_.sexLab.connected.store(false);
@@ -177,7 +194,9 @@ void SceneController::QuerySexLab()
 
 void SceneController::QuerySexLabRole()
 {
-    if (!state_.sexLab.active.load() ||
+    // Classic SexLab has no interaction API: the PPA role (if installed), then the
+    // unknown-role setting, decide the physics state.
+    if (!state_.sexLab.active.load() || Runtime::SexLabClassicLoaded() ||
         !std::filesystem::exists("Data/Scripts/SPS_SexLabBridge.pex")) {
         state_.sexLab.roleValid.store(false);
         state_.sexLab.roleQueryPending.store(false);

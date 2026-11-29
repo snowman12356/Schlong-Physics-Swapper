@@ -25,7 +25,7 @@ struct Settings {
     bool sexLabOverride{ true };
     bool sexLabRoleSwitching{ true };
     int sexLabBottomBehavior{ 0 };  // 0 keep entry, 1 live arousal, 2 SMP, 3 CBPC
-    int sexLabUnknownRole{ 0 };  // 0 keep current, 1 SMP, 2 CBPC
+    int sexLabUnknownRole{ 3 };  // 0 keep current, 1 SMP, 2 CBPC, 3 automatic (default): keep current, CBPC on classic SexLab
     int sceneEndDelayMs{ 1500 };
     bool ostimOverride{ true };
     bool ostimRoleSwitching{ true };

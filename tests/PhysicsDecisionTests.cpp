@@ -123,6 +123,12 @@ int main(int argc, char** argv)
     sexLab.recentPPARole = SPS::Core::SceneRole::penetrating;
     sexLab.currentCBPC = false;
     Expect(!SPS::Core::SexLabSceneWantsCBPC(settings, sexLab), "valid unknown SexLab role preserves the configured fallback despite PPA");
+    sexLab.classic = true;
+    Expect(SPS::Core::SexLabSceneWantsCBPC(settings, sexLab), "automatic unknown role uses CBPC on classic SexLab");
+    settings.sexLabUnknownRole = 0;
+    Expect(!SPS::Core::SexLabSceneWantsCBPC(settings, sexLab), "an explicit keep-current setting wins on classic SexLab");
+    settings.sexLabUnknownRole = 3;
+    sexLab.classic = false;
 
     sexLab.roleValid = false;
     Expect(SPS::Core::SexLabSceneWantsCBPC(settings, sexLab), "PPA penetrating role is used when the SexLab role query is unavailable");

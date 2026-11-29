@@ -27,7 +27,7 @@ Settings ReadSettings(CSimpleIniA& ini)
     settings.sexLabOverride = ini.GetBoolValue("Compatibility", "SexLabPPlusOverride", true);
     settings.sexLabRoleSwitching = ini.GetBoolValue("Compatibility", "SexLabRoleSwitching", true);
     settings.sexLabBottomBehavior = std::clamp(static_cast<int>(ini.GetLongValue("Compatibility", "SexLabBottomBehavior", 0)), 0, 3);
-    settings.sexLabUnknownRole = std::clamp(static_cast<int>(ini.GetLongValue("Compatibility", "SexLabUnknownRole", 0)), 0, 2);
+    settings.sexLabUnknownRole = std::clamp(static_cast<int>(ini.GetLongValue("Compatibility", "SexLabUnknownRole", 3)), 0, 3);
     settings.sceneEndDelayMs = std::clamp(static_cast<int>(ini.GetLongValue("Compatibility", "SexLabEndDelayMilliseconds", 1500)), 0, 10000);
     settings.ostimOverride = ini.GetBoolValue("Compatibility", "OStimOverride", true);
     settings.ostimRoleSwitching = ini.GetBoolValue("Compatibility", "OStimRoleSwitching", true);

@@ -548,6 +548,13 @@ SPS::API::Result __cdecl APIGetAnyActorSceneRole(std::uint32_t actorFormID, SPS:
     }
 }
 
+// True when the scene framework cannot report a role at all (classic SexLab, no
+// OStim, no PPA role), as opposed to a role that is only not identified yet.
+bool SceneRoleUnsupportedForAPI(bool inScene, SPS::API::SceneRole role) {
+    return inScene && role == SPS::API::SceneRole::Unknown && SPS::Runtime::SexLabClassicLoaded() &&
+        !SPS::Runtime::PluginLoaded({ "OStim.esp" }) && !SPS::Runtime::ModuleLoaded(L"OStim.dll");
+}
+
 // V5. Player or any loaded actor. validFlags says which fields were readable.
 SPS::API::Result __cdecl APIGetActorState(std::uint32_t actorFormID, SPS::API::ActorStateSnapshot* snapshot) {
     using namespace SPS::API;
@@ -571,6 +578,7 @@ SPS::API::Result __cdecl APIGetActorState(std::uint32_t actorFormID, SPS::API::A
         out.inScene = PlayerInSceneForAPI(delayMs) ? 1u : 0u;
         out.role = PlayerSceneRoleForAPI();
         out.validFlags |= kStateSceneValid | kStateRoleValid;
+        if (SceneRoleUnsupportedForAPI(out.inScene != 0, out.role)) out.validFlags |= kStateRoleUnsupported;
     } else {
         auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorFormID);
         if (!actor || actor->IsDeleted() || actor->IsDisabled() || !actor->Is3DLoaded())
@@ -609,6 +617,8 @@ SPS::API::Result __cdecl APIGetActorState(std::uint32_t actorFormID, SPS::API::A
             out.role = ApiRoleFromInt(role);
             out.validFlags |= kStateRoleValid;
         }
+        if ((out.validFlags & kStateSceneValid) && SceneRoleUnsupportedForAPI(out.inScene != 0, out.role))
+            out.validFlags |= kStateRoleUnsupported;
     }
     *snapshot = out;
     return Result::Success;
@@ -2447,7 +2457,8 @@ bool SexLabSceneWantsCBPC(const Settings& copy) {
             }
         },
         recentPPAUpdate,
-        static_cast<SPS::Core::SceneRole>(sceneController.State().ppa.sceneRole.load())
+        static_cast<SPS::Core::SceneRole>(sceneController.State().ppa.sceneRole.load()),
+        SPS::Runtime::SexLabClassicLoaded()
     };
     return SPS::Core::SexLabSceneWantsCBPC(copy, state);
 }
@@ -3103,7 +3114,7 @@ void UseRecommendedSettings(Settings& value) {
     value.sexLabOverride = true;
     value.sexLabRoleSwitching = true;
     value.sexLabBottomBehavior = 0;
-    value.sexLabUnknownRole = 0;
+    value.sexLabUnknownRole = 3;
     value.sceneEndDelayMs = 1500;
     value.ostimOverride = true;
     value.ostimRoleSwitching = true;
@@ -3894,6 +3905,8 @@ void RenderFutaSection(const SPS::Runtime::ManagedNpcStatus& managed) {
         Menu::Note("Needs Schlongs of Skyrim AE or SexLab P+.");
         return;
     }
+    if (SPS::Runtime::SexLabClassicLoaded())
+        Menu::Note("Classic SexLab has no futa override or sex lookup, so those parts are off. Install SexLab P+ for them.");
     Menu::Note("Shows the schlong and SexLab sex of you and your managed NPCs. Make futa uses SexLab's own futa "
         "override; SPS remembers it in this save and re-applies it if SexLab forgets.");
     std::vector<std::pair<std::uint32_t, std::string>> people{ { SPS::API::kPlayerFormID, "Player" } };
@@ -4419,10 +4432,12 @@ void __stdcall RenderHelp() {
             const bool positionBackendFound = PositionBackendAvailable();
             Menu::StatusRow("Angle control", positionBackendFound ? fmt::format("{} - ready", PositionBackendName()) :
                 std::string("Not available - physics switching still works"), positionBackendFound ? 2 : 1);
-            Menu::StatusRow("SexLab P+", d.sexLabModuleLoaded && d.sexLabPluginLoaded ?
+            Menu::StatusRow(d.sexLabClassic ? "SexLab (classic)" : "SexLab P+", d.sexLabModuleLoaded && d.sexLabPluginLoaded ?
                 (sceneController.State().sexLab.connected.load() ? "Ready" : "Found - still checking") : "Not installed",
                 d.sexLabModuleLoaded && d.sexLabPluginLoaded ? (sceneController.State().sexLab.connected.load() ? 2 : 1) : 1);
-            if (d.sexLabModuleLoaded && d.sexLabPluginLoaded)
+            if (d.sexLabModuleLoaded && d.sexLabPluginLoaded && d.sexLabClassic)
+                Menu::StatusRow("SexLab role support", "Classic SexLab: scenes only, roles use your setting", 1);
+            else if (d.sexLabModuleLoaded && d.sexLabPluginLoaded)
                 Menu::StatusRow("SexLab role support", d.sexLabRoleBridgePresent ? "Ready" : "Missing - reinstall SPS",
                     d.sexLabRoleBridgePresent ? 2 : 0);
             Menu::StatusRow("OStim", d.ostimPluginLoaded ? (d.ostimRoleBridgePresent ? "Ready" : "Bridge missing - rerun the installer") :

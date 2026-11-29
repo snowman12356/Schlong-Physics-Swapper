@@ -15,6 +15,7 @@ struct Snapshot {
     bool sexLabModuleLoaded{ false };
     bool sexLabPluginLoaded{ false };
     bool sexLabRoleBridgePresent{ false };
+    bool sexLabClassic{ false };
     bool ostimPluginLoaded{ false };
     bool ostimRoleBridgePresent{ false };
     bool oslPluginLoaded{ false };

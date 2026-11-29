@@ -33,6 +33,7 @@ struct SceneDecisionState {
 struct SexLabDecisionState : SceneDecisionState {
     bool recentPPARoleValid{ false };
     SceneRole recentPPARole{ SceneRole::unknown };
+    bool classic{ false };  // original SexLab Framework: no role information
 };
 
 // Pure policy: it decides the requested owner but never touches Skyrim,

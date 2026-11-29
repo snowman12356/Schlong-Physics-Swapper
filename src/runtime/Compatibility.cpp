@@ -38,6 +38,7 @@ std::atomic<int> legacySosCache{ -1 };
 std::atomic<int> softbodyCache{ -1 };
 std::atomic<int> classicArousedPluginCache{ -1 };
 std::atomic<int> positionBridgeCache{ -1 };
+std::atomic<int> sexLabClassicCache{ -1 };
 
 }
 
@@ -188,6 +189,14 @@ bool LegacySosLoaded()
 bool SoftbodyLoaded()
 {
     return CachedCheck(softbodyCache, [] { return PluginLoaded({ "HDT SMP Object - Simple.esp" }); });
+}
+
+bool SexLabClassicLoaded()
+{
+    return CachedCheck(sexLabClassicCache, [] {
+        std::error_code ec;
+        return PluginLoaded({ "SexLab.esm" }) && !std::filesystem::exists("Data/Scripts/SexlabRegistry.pex", ec);
+    });
 }
 
 bool PositionBridgeScriptPresent()
