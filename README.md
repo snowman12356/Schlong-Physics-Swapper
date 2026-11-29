@@ -1,4 +1,4 @@
-# Schlong Physics Swapper 2.3.0.5
+# Schlong Physics Swapper 2.3.0.6
 
 Local development build, not a published release; see the GitHub releases for the latest published version.
 Optional NPC support is on the **NPCs** page and is off by default.
