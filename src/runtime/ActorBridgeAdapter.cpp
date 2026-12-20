@@ -292,7 +292,7 @@ bool QueryActorArousal(Controllers::ActorWorkLease lease, RE::Actor* actor,
     std::optional<float> reading;
     bool papyrus = false;
     if (SloArousedLoaded() || ClassicArousedLoaded()) {
-        auto* faction = RE::TESForm::LookupByEditorID<RE::TESFaction>("sla_Arousal");
+        auto* faction = ArousalFaction();
         if (faction && actor->IsInFaction(faction)) {
             reading = Core::ValidArousalReading(static_cast<float>(
                 actor->GetFactionRank(faction, false)));

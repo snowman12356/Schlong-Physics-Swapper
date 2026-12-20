@@ -1,10 +1,29 @@
 #include "SPSAPI.h"
+#include "controllers/SchlongPresence.h"
 #include <cstddef>
 #include <type_traits>
 
 // Freeze the published x64 ABI, not just the relative layout of two structs
 // which could otherwise change together and still pass a prefix comparison.
 using namespace SPS::API;
+
+namespace {
+using SPS::Controllers::DecideSchlong;
+using SPS::Controllers::SchlongReading;
+constexpr SchlongReading absent{};
+constexpr SchlongReading has{ true, true, SchlongState::HasSchlong };
+constexpr SchlongReading none{ true, true, SchlongState::None };
+constexpr SchlongReading unread{ true, false, SchlongState::Unknown };
+constexpr SchlongReading broken{ true, true, SchlongState::Unknown };
+static_assert(DecideSchlong(absent, absent, absent).state == SchlongState::Unknown);
+static_assert(DecideSchlong(absent, absent, absent).ready);
+static_assert(DecideSchlong(none, absent, absent).state == SchlongState::None);
+static_assert(DecideSchlong(none, absent, has).source == SchlongSource::TNG);
+static_assert(DecideSchlong(unread, absent, has).state == SchlongState::HasSchlong);
+static_assert(!DecideSchlong(unread, absent, none).ready);
+static_assert(DecideSchlong(broken, absent, none).state == SchlongState::Unknown);
+static_assert(DecideSchlong(absent, has, absent).source == SchlongSource::SosClassic);
+}
 static_assert(sizeof(void*) == 8);
 static_assert(kVersion == 1 && kVersionV1 == 1 && kVersionV2 == 2);
 static_assert(sizeof(PhysicsRequest) == 32 && offsetof(PhysicsRequest, requesterName) == 24);
@@ -82,6 +101,16 @@ static_assert(kStatePhysicsValid == 1 && kStateArousalValid == 2 && kStateSceneV
     kStateRoleValid == 8);
 static_assert(std::is_same_v<GetActorStateFn, Result(__cdecl*)(std::uint32_t, ActorStateSnapshot*)>);
 static_assert(std::is_same_v<GetAnyActorSceneRoleFn, Result(__cdecl*)(std::uint32_t, SceneRole*)>);
+// V6 keeps the whole V5 layout and appends exactly one function pointer.
+static_assert(kVersionV6 == 6 && sizeof(InterfaceV6) == 184 && InterfaceV6{}.version == 6);
+static_assert(std::is_standard_layout_v<InterfaceV6>);
+static_assert(offsetof(InterfaceV6, UnregisterNpcEventListener) == 168 &&
+    offsetof(InterfaceV6, GetActorSchlong) == 176);
+static_assert(sizeof(ActorSchlongSnapshot) == 84 && offsetof(ActorSchlongSnapshot, state) == 12 &&
+    offsetof(ActorSchlongSnapshot, source) == 16 && offsetof(ActorSchlongSnapshot, addonName) == 20 &&
+    ActorSchlongSnapshot{}.apiVersion == 6);
+static_assert(kCapabilityActorSchlong == (1u << 15));
+static_assert(std::is_same_v<GetActorSchlongFn, Result(__cdecl*)(std::uint32_t, ActorSchlongSnapshot*)>);
 static_assert(std::is_same_v<GetAPIFn, GetAPIV1Fn>);
 static_assert(std::is_same_v<GetArousalFn, Result(__cdecl*)(std::uint32_t, float*)>);
 static_assert(std::is_same_v<GetErectThresholdFn, Result(__cdecl*)(float*)>);

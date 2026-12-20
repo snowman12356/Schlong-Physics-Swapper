@@ -40,6 +40,7 @@ $requiredFiles = @(
     'Optional\SOFTBODY SPS Natural Hang\README.md',
     'Optional\Personal Physics\SKSE\Plugins\hdtSkinnedMeshConfigs\MaleGenitals.xml',
     'Optional\Personal Physics\README.md',
+    'Optional\Classic Menu\SKSE\Plugins\SchlongPhysicsSwapper_ClassicMenu.txt',
     'Licenses\OSL-Aroused-Unlicense.txt',
     'Mod Author API\README.md',
     'Mod Author API\SPSAPI.h'

@@ -149,6 +149,7 @@ Copy-ReleaseFile 'compat\SOFTBODY SPS Natural Hang\SKSE\Plugins\hdtSkinnedMeshCo
 Copy-ReleaseFile 'compat\SOFTBODY SPS Natural Hang\README.md' 'Optional\SOFTBODY SPS Natural Hang\README.md'
 Copy-ReleaseFile 'compat\Personal Physics\SKSE\Plugins\hdtSkinnedMeshConfigs\MaleGenitals.xml' 'Optional\Personal Physics\SKSE\Plugins\hdtSkinnedMeshConfigs\MaleGenitals.xml'
 Copy-ReleaseFile 'compat\Personal Physics\README.md' 'Optional\Personal Physics\README.md'
+Copy-ReleaseFile 'compat\Classic Menu\SchlongPhysicsSwapper_ClassicMenu.txt' 'Optional\Classic Menu\SKSE\Plugins\SchlongPhysicsSwapper_ClassicMenu.txt'
 Copy-ReleaseFile 'LICENSE' 'LICENSE'
 Copy-ReleaseFile 'README.md' 'README.md'
 Copy-ReleaseFile 'THIRD_PARTY.md' 'THIRD_PARTY.md'

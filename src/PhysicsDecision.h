@@ -43,6 +43,11 @@ bool NormalSettingsWantCBPC(const Settings& settings, const NormalDecisionState&
 bool SexLabSceneWantsCBPC(const Settings& settings, const SexLabDecisionState& state);
 bool OStimSceneWantsCBPC(const Settings& settings, const SceneDecisionState& state);
 bool SoftHandoffNeedsRetry(bool animating, bool ownerKnown, bool usingCBPC);
+// Roles do not swap mid-scene in practice, but SexLab P+ can stop reporting an
+// interaction for a stage. An already-seen penetrating role is kept when the
+// next reading is missing or "not identified"; an explicit receiving role still
+// replaces it (the caller debounces that). Cleared when the scene ends.
+bool KeepPenetratingRole(bool storedValid, int storedRole, bool newValid, int newRole);
 bool MaintenanceWantsCBPC(bool normalTarget, int manualTest, bool testActive);
 bool ManualPhysicsTestHoldsControl(int pendingAction, bool pendingActive, bool visibleActive);
 std::optional<float> ValidArousalReading(float reading);

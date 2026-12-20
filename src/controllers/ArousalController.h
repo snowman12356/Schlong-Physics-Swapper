@@ -47,6 +47,7 @@ private:
     std::atomic<std::int64_t> queryStartedMs_{ 0 };
     std::atomic<std::int64_t> retryAfterMs_{ 0 };
     std::atomic<std::int64_t> nextQueryMs_{ 0 };
+    std::atomic<std::int64_t> nextLiveReadMs_{ 0 };
     std::atomic<std::uint64_t> generation_{ 0 };
     ReadyHook papyrusReady_;
     RecordHook record_;

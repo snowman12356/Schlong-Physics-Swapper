@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SchlongPhysicsSwapper VERSION 2.3.0.6 LANGUAGES CXX)
+project(SchlongPhysicsSwapper VERSION 2.3.0.8 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT DEFINED ENV{COMMONLIB_SSE_FOLDER})
@@ -82,6 +82,12 @@ add_library(SPSCore STATIC    src/api/ExternalControlRegistry.cpp
     src/controllers/SoftRecoveryCoordinator.cpp
     src/controllers/SoftRecoveryCoordinator.h
     src/controllers/RecoveryController.h
+    src/menu/Catalog.cpp
+    src/menu/Catalog.h
+    src/menu/MenuPrefs.cpp
+    src/menu/MenuPrefs.h
+    src/menu/SettingsDraft.cpp
+    src/menu/SettingsDraft.h
     src/PhysicsDecision.cpp
     src/PhysicsDecision.h
     src/Settings.h
@@ -119,10 +125,24 @@ add_commonlibsse_plugin(${PROJECT_NAME} AUTHOR "snowman12356" SOURCES
     src/diagnostics/Diagnostics.h
     src/diagnostics/SupportReport.cpp
     src/diagnostics/SupportReport.h
+    src/menu/Framework.h
+    src/menu/FrameworkExports.h
+    src/menu/Panel.cpp
+    src/menu/Panel.h
+    src/menu/Theme.cpp
+    src/menu/Theme.h
+    src/menu/Widgets.cpp
+    src/menu/Widgets.h
+    src/menu/pages/Dashboard.cpp
+    src/menu/pages/MenuSettings.cpp
+    src/menu/pages/Pages.h
     src/runtime/Compatibility.cpp
     src/runtime/Compatibility.h
     src/runtime/ActorIdentity.cpp
     src/runtime/ActorIdentity.h
+    src/runtime/SchlongPresence.cpp
+    src/runtime/SchlongPresence.h
+    src/controllers/SchlongPresence.h
     src/runtime/ActorBridgeAdapter.cpp
     src/runtime/ActorBridgeAdapter.h
     src/runtime/ApiActorReads.cpp
@@ -177,6 +197,13 @@ if(SPS_BUILD_CORE_TESTS)
   endif()
   add_test(NAME SPSSoftRecoveryTests COMMAND SPSSoftRecoveryTests)
   add_dependencies(${PROJECT_NAME} SPSSoftRecoveryTests)
+  add_executable(SPSMenuModelTests tests/MenuModelTests.cpp)
+  target_link_libraries(SPSMenuModelTests PRIVATE SPSCore)
+  if(MSVC)
+    target_compile_options(SPSMenuModelTests PRIVATE /W4)
+  endif()
+  add_test(NAME SPSMenuModelTests COMMAND SPSMenuModelTests)
+  add_dependencies(${PROJECT_NAME} SPSMenuModelTests)
 endif()
 target_precompile_headers(${PROJECT_NAME} PRIVATE src/PCH.h)
 if(SPS_BUILD_API_TEST_PLUGIN)

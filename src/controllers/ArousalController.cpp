@@ -70,18 +70,23 @@ void ArousalController::Query(bool force)
     }
 
     if (Runtime::SloArousedLoaded() || Runtime::ClassicArousedLoaded()) {
+        if (!force && now < nextLiveReadMs_.load()) {
+            return;
+        }
         generation_.fetch_add(1);
         queryPending_.store(false);
         retryAfterMs_.store(0);
         nextQueryMs_.store(0);
-        auto* faction = RE::TESForm::LookupByEditorID<RE::TESFaction>("sla_Arousal");
-        if (!faction) {
+        const auto live = Runtime::ReadSloArousal(player);
+        nextLiveReadMs_.store(live ? now + 1000 : 0);
+        auto* faction = live ? nullptr : Runtime::ArousalFaction();
+        if (!live && !faction) {
             ResetReading();
             connected_.store(false);
             Record("SPS-002: The arousal faction was not found", true);
             return;
         }
-        const float reading = static_cast<float>(
+        const float reading = live ? *live : static_cast<float>(
             std::clamp(player->GetFactionRank(faction, true), 0, 100));
         float previous;
         bool wasValid;
@@ -174,10 +179,12 @@ void ArousalController::Invalidate()
     queryPending_.store(false);
     retryAfterMs_.store(0);
     nextQueryMs_.store(0);
+    nextLiveReadMs_.store(0);
 }
 
 void ArousalController::ResetReading()
 {
+    nextLiveReadMs_.store(0);
     std::scoped_lock lock(readingLock_);
     valid_.store(false);
 }

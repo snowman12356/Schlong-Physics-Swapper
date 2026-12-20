@@ -69,6 +69,7 @@ Snapshot Scan(std::int64_t nowMs)
         ModuleLoaded(L"AutoPhysicsReset.dll") || ModuleLoaded(L"AutoPhysicsResetNG.dll");
     result.gpuSmpPhysicsLoaded = ModuleLoaded(L"GPUSMPPhysicsNG.dll");
     result.softbodyLoaded = SoftbodyLoaded();
+    result.softBodyPhysicsLoaded = SoftBodyPhysicsLoaded();
     result.crashLoggerLoaded = ModuleLoaded(L"CrashLogger.dll");
 
     result.playerBonesFound = CountPlayerBones();

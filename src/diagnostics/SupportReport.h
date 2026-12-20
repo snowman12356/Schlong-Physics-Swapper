@@ -57,6 +57,7 @@ struct SupportReportInput {
     bool arousalConnected{ false };
     bool positionBackendReady{ false };
     bool ppaLoaded{ false };
+    bool smpSilent{ false };  // FSMP reports no dynamic shaft bone
     unsigned apiVersion{ 0 };
     unsigned externalResetNotices{ 0 };
     unsigned ownerRestorations{ 0 };

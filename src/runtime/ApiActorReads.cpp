@@ -99,7 +99,7 @@ ApiActorRead ReadApiActorArousal(std::uint32_t formID, float* arousal)
     if (!actor) return ApiActorRead::unsupported;
     std::optional<float> reading;
     if (SloArousedLoaded() || ClassicArousedLoaded()) {
-        auto* faction = RE::TESForm::LookupByEditorID<RE::TESFaction>("sla_Arousal");
+        auto* faction = ArousalFaction();
         if (faction && actor->IsInFaction(faction))
             reading = Core::ValidArousalReading(static_cast<float>(actor->GetFactionRank(faction, false)));
     } else if (OslArousedLoaded()) {

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">
-  <moduleName>Schlong Physics Swapper 2.3.0.6</moduleName>
+  <moduleName>Schlong Physics Swapper 2.3.0.8</moduleName>
   <requiredInstallFiles>
     <file source="SKSE\Plugins\SchlongPhysicsSwapper.dll" destination="SKSE\Plugins\SchlongPhysicsSwapper.dll" priority="0" />
     <file source="SKSE\Plugins\CBPCMasterConfig_ZZZ_SchlongPhysicsSwapper.txt" destination="SKSE\Plugins\CBPCMasterConfig_ZZZ_SchlongPhysicsSwapper.txt" priority="0" />
@@ -103,6 +103,26 @@
               <files>
                 <file source="Optional\OStim\Scripts\SPS_OStimBridge.pex" destination="Scripts\SPS_OStimBridge.pex" priority="10" />
                 <file source="Optional\OStim\Source\Scripts\SPS_OStimBridge.psc" destination="Source\Scripts\SPS_OStimBridge.psc" priority="0" />
+              </files>
+              <typeDescriptor><type name="Optional" /></typeDescriptor>
+            </plugin>
+          </plugins>
+        </group>
+      </optionalFileGroups>
+    </installStep>
+    <installStep name="Menu style">
+      <optionalFileGroups order="Explicit">
+        <group name="Which menu do you want?" type="SelectExactlyOne">
+          <plugins order="Explicit">
+            <plugin name="New menu">
+              <description>Everything in one control panel. If your SKSE Menu Framework is too old for it, you get the classic menu instead.</description>
+              <files />
+              <typeDescriptor><type name="Recommended" /></typeDescriptor>
+            </plugin>
+            <plugin name="Classic menu">
+              <description>The separate pages from 2.3.0.6. Install SPS as Replace when switching menus.</description>
+              <files>
+                <file source="Optional\Classic Menu\SKSE\Plugins\SchlongPhysicsSwapper_ClassicMenu.txt" destination="SKSE\Plugins\SchlongPhysicsSwapper_ClassicMenu.txt" priority="10" />
               </files>
               <typeDescriptor><type name="Optional" /></typeDescriptor>
             </plugin>

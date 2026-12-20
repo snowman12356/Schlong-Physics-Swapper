@@ -147,6 +147,10 @@ Int[] Function SetPlayerOwnerV3(String token, Bool useCBPC, Int preparation, Int
     If preparation == 1
         If softBend >= 0
             Debug.SendAnimationEvent(targetActor, "SOSFlaccid")
+            ; The reset below bakes SMP's rest frame from the current pose, so
+            ; give the graph time to start the event. The engine's own spacing
+            ; between calls cannot be relied on (OpenPapyrus runs them together).
+            Utility.Wait(0.1)
             If !OperationCurrent(token) || !targetActor.Is3DLoaded()
                 Return result
             EndIf

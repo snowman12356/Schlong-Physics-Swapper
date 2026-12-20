@@ -163,6 +163,8 @@ $mcpSource = Resolve-SPSFirstDirectory @(
     (Join-Path $workspace '.research-mcp-example-download\SKSE-Menu-Framework-3-Example-master')
 )
 
+if ($mcpSource) { & (Join-Path $PSScriptRoot 'Test-MenuExports.ps1') -MenuFramework $mcpSource }
+
 Write-Host "SPS source: $repo"
 Write-Host "Build folder: $physicalBuild"
 Write-Host "Parallel jobs: $Jobs"
@@ -218,7 +220,8 @@ try {
     Invoke-SPSProcess -FilePath $cmakeCommand.Path -ArgumentList $buildArguments `
         -Environment $cleanEnvironment -Description 'SPS build'
 
-    foreach ($testName in @('SPSCoreTests', 'SPSDiagnosticsTests', 'SPSActorRegistryTests', 'SPSSoftRecoveryTests')) {
+    foreach ($testName in @('SPSCoreTests', 'SPSDiagnosticsTests', 'SPSActorRegistryTests', 'SPSSoftRecoveryTests',
+            'SPSMenuModelTests')) {
         $testExecutable = Join-Path $physicalBuild "$Configuration\$testName.exe"
         if (Test-Path -LiteralPath $testExecutable -PathType Leaf) {
             Invoke-SPSProcess -FilePath $testExecutable -ArgumentList @() `

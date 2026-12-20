@@ -61,7 +61,11 @@ SoftRecoveryCoordinator::Plan SoftRecoveryCoordinator::Evaluate(const Inputs& in
         force = force_;
         firstMs = firstMs_;
         lastMs = lastMs_;
-        plan.bakeRequested = bake_;
+        if (in.skipRebuilds && !force_) {
+            confirm = confirm || bake;
+            bake = false;
+        }
+        plan.bakeRequested = bake;
         plan.sequence = sequence_;
         plan.merged = merged_;
         plan.reasons = reasons_;
@@ -147,6 +151,25 @@ SoftRecoveryCoordinator::ProofFollowUp SoftRecoveryCoordinator::OnSmpProof(bool 
     return attempt == kMaxRetries + 1 ? ProofFollowUp::giveUp : ProofFollowUp::none;
 }
 
+SoftRecoveryCoordinator::SampleChange SoftRecoveryCoordinator::OnSmpSample(int dynamicBones, int boneCount)
+{
+    if (dynamicBones < 0 || boneCount <= 0) return SampleChange::none;
+    std::scoped_lock guard(lock_);
+    const bool wasSilent = silentSamples_ >= kSilentSamples;
+    if (dynamicBones > 0) {
+        silentSamples_ = 0;
+        return wasSilent ? SampleChange::answersAgain : SampleChange::none;
+    }
+    if (wasSilent) return SampleChange::none;
+    return ++silentSamples_ >= kSilentSamples ? SampleChange::wentSilent : SampleChange::none;
+}
+
+bool SoftRecoveryCoordinator::SmpSilent() const
+{
+    std::scoped_lock guard(lock_);
+    return silentSamples_ >= kSilentSamples;
+}
+
 bool SoftRecoveryCoordinator::AllowBakeRetry(std::int64_t now)
 {
     std::scoped_lock guard(lock_);
@@ -205,6 +228,7 @@ void SoftRecoveryCoordinator::ResetSession()
     failedBakes_ = 0;
     lastBakeAborted_ = false;
     smpReproofs_ = 0;
+    silentSamples_ = 0;
     cbpcReleased_ = false;
     cbpcReleaseAttempts_ = 0;
 }

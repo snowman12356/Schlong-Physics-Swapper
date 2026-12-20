@@ -406,4 +406,77 @@ static_assert(offsetof(InterfaceV5, UnregisterActorEventListener) ==
               offsetof(InterfaceV4, UnregisterActorEventListener));
 
 using GetAPIV5Fn = const InterfaceV5*(__cdecl*)();
+
+// ---------------------------------------------------------------------------
+// V6: does this actor have a schlong?
+//
+// Read-only. Answers for the player and for managed NPCs; any other actor
+// returns UnsupportedActor. Call on the game thread. It is cheap enough to call
+// every frame: no Papyrus stack is created per call.
+// ---------------------------------------------------------------------------
+inline constexpr auto kGetAPIFunctionNameV6 = "SchlongPhysicsSwapper_GetAPI_V6";
+inline constexpr std::uint32_t kVersionV6 = 6;
+inline constexpr std::uint32_t kCapabilityActorSchlong = 1u << 15;
+
+enum class SchlongState : std::uint32_t {
+    // No supported framework, or one of them could not be read. Not "no schlong".
+    Unknown = 0,
+    None = 1,
+    // Also while armour hides or removes the mesh.
+    HasSchlong = 2
+};
+
+enum class SchlongSource : std::uint32_t {
+    None = 0,
+    SosAe = 1,
+    SosClassic = 2,
+    TNG = 3
+};
+
+struct ActorSchlongSnapshot {
+    std::uint32_t apiVersion{ kVersionV6 };
+    std::uint32_t size{ sizeof(ActorSchlongSnapshot) };
+    std::uint32_t actorFormID{ kPlayerFormID };
+    SchlongState state{ SchlongState::Unknown };
+    SchlongSource source{ SchlongSource::None };
+    // SOS AE addon name, null terminated and cut to fit. "" when none or unknown.
+    char addonName[64]{};
+};
+
+// NotReady until SOS AE has been read for this actor (a few seconds after a
+// load). Success with state Unknown means there is nothing SPS can ask.
+using GetActorSchlongFn = Result(__cdecl*)(std::uint32_t actorFormID, ActorSchlongSnapshot* snapshot);
+
+// V6 repeats the complete V5 layout unchanged and appends one member.
+struct InterfaceV6 {
+    std::uint32_t version{ kVersionV6 };
+    std::uint32_t size{ sizeof(InterfaceV6) };
+    GetCapabilitiesFn GetCapabilities{ nullptr };
+    IsActorSupportedFn IsActorSupported{ nullptr };
+    GetStateFn GetState{ nullptr };
+    RequestPhysicsFn RequestPhysics{ nullptr };
+    ReleasePhysicsFn ReleasePhysics{ nullptr };
+    NotifyPhysicsResetFn NotifyPhysicsReset{ nullptr };
+    RegisterStateListenerFn RegisterStateListener{ nullptr };
+    UnregisterStateListenerFn UnregisterStateListener{ nullptr };
+    GetArousalFn GetArousal{ nullptr };
+    GetErectThresholdFn GetErectThreshold{ nullptr };
+    GetActorArousalFn GetActorArousal{ nullptr };
+    IsActorInSceneFn IsActorInScene{ nullptr };
+    GetActorSceneRoleFn GetActorSceneRole{ nullptr };
+    RequestRiseHoldFn RequestRiseHold{ nullptr };
+    ReleaseRiseHoldFn ReleaseRiseHold{ nullptr };
+    RegisterActorEventListenerFn RegisterActorEventListener{ nullptr };
+    UnregisterActorEventListenerFn UnregisterActorEventListener{ nullptr };
+    GetActorStateFn GetActorState{ nullptr };
+    GetAnyActorSceneRoleFn GetAnyActorSceneRole{ nullptr };
+    RegisterNpcEventListenerFn RegisterNpcEventListener{ nullptr };
+    UnregisterNpcEventListenerFn UnregisterNpcEventListener{ nullptr };
+    GetActorSchlongFn GetActorSchlong{ nullptr };
+};
+
+static_assert(offsetof(InterfaceV6, UnregisterNpcEventListener) ==
+              offsetof(InterfaceV5, UnregisterNpcEventListener));
+
+using GetAPIV6Fn = const InterfaceV6*(__cdecl*)();
 }

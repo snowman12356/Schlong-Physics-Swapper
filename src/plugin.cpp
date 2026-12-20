@@ -23,9 +23,11 @@
 #include "diagnostics/ActivityLog.h"
 #include "diagnostics/Diagnostics.h"
 #include "diagnostics/SupportReport.h"
+#include "menu/Panel.h"
 #include "runtime/Compatibility.h"
 #include "runtime/ActorBridgeAdapter.h"
 #include "runtime/ActorIdentity.h"
+#include "runtime/SchlongPresence.h"
 #include "runtime/ApiActorReads.h"
 #include "runtime/BasicNpcRuntime.h"
 #include "runtime/ManagedNpcRuntime.h"
@@ -60,10 +62,12 @@ namespace Mod {
 namespace fs = std::filesystem;
 
 constexpr auto kName = "Schlong Physics Swapper";
-constexpr auto kVersion = "2.3.0.6";
+constexpr auto kVersion = "2.3.0.8";
 constexpr auto kIni = "Data/SKSE/Plugins/SchlongPhysicsSwapper.ini";
 constexpr auto kLegacyIni = "Data/SKSE/Plugins/UBEPhysicsSwitch.ini";
 constexpr auto kReport = "Data/SKSE/Plugins/SchlongPhysicsSwapper_Diagnostics.txt";
+constexpr auto kMenuPrefs = "Data/SKSE/Plugins/SchlongPhysicsSwapper_Menu.ini";
+constexpr auto kClassicMenuMarker = "Data/SKSE/Plugins/SchlongPhysicsSwapper_ClassicMenu.txt";
 constexpr auto kCaptureReport = "Data/SKSE/Plugins/SchlongPhysicsSwapper_DebugCapture.txt";
 using SPS::Core::Settings;
 using Diagnostics = SPS::Diagnostics::Snapshot;
@@ -78,11 +82,13 @@ using SPS::Runtime::PositionBackendAvailable;
 using SPS::Runtime::PositionBackendName;
 using SPS::Runtime::SloArousedLoaded;
 using SPS::Runtime::SoftbodyLoaded;
+using SPS::Runtime::SoftBodyPhysicsLoaded;
 using SPS::Runtime::SosAeNativeLoaded;
 using SPS::Runtime::SosAeNativeModuleName;
 using SPS::Runtime::TngLoaded;
 Settings settings;
 bool settingsLoaded{ false };  // protected by settingsLock
+std::atomic<bool> settingsSaveFailed{ false };  // shown in the menu's status bar
 Diagnostics diagnostics;
 std::mutex settingsLock;
 std::mutex diagnosticsLock;
@@ -175,6 +181,8 @@ void QuerySexLabRole();
 void QueryOStimRole();
 void RefreshDiagnostics();
 std::string GpuSmpHint();
+bool SoftBodyPhysicsCovers();
+bool SmpIgnoresShaftCommands();
 void RefreshPlayerBoneDiagnostics();
 void Save(bool clearLegacyMarker);
 bool PapyrusReadyForDispatch();
@@ -520,6 +528,39 @@ SPS::API::Result __cdecl APIUnregisterActorEventListener(SPS::API::ListenerHandl
 std::uint32_t __cdecl APIGetCapabilitiesV5() {
     return APIGetCapabilitiesV4() | SPS::API::kCapabilityActorState |
         SPS::API::kCapabilityActorSceneRole | SPS::API::kCapabilityNpcEvents;
+}
+
+// ---- V6: does the actor have a schlong --------------------------------------
+
+std::uint32_t __cdecl APIGetCapabilitiesV6() {
+    return APIGetCapabilitiesV5() | SPS::API::kCapabilityActorSchlong;
+}
+
+// V6. The player or a managed NPC: those are the actors SPS keeps identities for.
+SPS::API::Result __cdecl APIGetActorSchlong(std::uint32_t actorFormID, SPS::API::ActorSchlongSnapshot* snapshot) {
+    using namespace SPS::API;
+    if (!snapshot || snapshot->apiVersion != kVersionV6 || snapshot->size < sizeof(ActorSchlongSnapshot))
+        return Result::InvalidArgument;
+    if (actorFormID != kPlayerFormID && !SPS::Runtime::ReadManagedNpcApiState(actorFormID))
+        return Result::UnsupportedActor;
+    auto* actor = RE::TESForm::LookupByID<RE::Actor>(actorFormID);
+    if (!actor || actor->IsDeleted() || !actor->Is3DLoaded()) return Result::NotReady;
+    std::string addon;
+    const auto decision = SPS::Runtime::ReadActorSchlong(actor, addon);
+    if (!decision.ready) return Result::NotReady;
+    // SOS AE identities are not refreshed while SPS is off, and a consumer turns
+    // itself off on None, so a possibly stale None is not handed out.
+    if (decision.state == SchlongState::None) {
+        std::scoped_lock lock(settingsLock);
+        if (!settings.enabled) return Result::NotReady;
+    }
+    ActorSchlongSnapshot out;
+    out.actorFormID = actorFormID;
+    out.state = decision.state;
+    out.source = decision.source;
+    addon.copy(out.addonName, sizeof(out.addonName) - 1);
+    *snapshot = out;
+    return Result::Success;
 }
 
 SPS::API::SceneRole ApiRoleFromInt(int value) {
@@ -1023,6 +1064,9 @@ std::vector<std::pair<std::string, std::string>> SuggestedFixes(const Diagnostic
         fixes.emplace_back("SPS-016", "SOS Physics Manager is enabled and can fight SPS for control. Disable SOSPhysicsManager.esp while using SPS.");
     if (d.gpuSmpPhysicsLoaded)
         fixes.emplace_back("SPS-023", "GPU SMP Physics NG is loaded. It can take over the shaft mesh and ignore SPS's per-bone switching. In its menu, keep the schlong XML files with hdtSMP64.");
+    if (SmpIgnoresShaftCommands())
+        fixes.emplace_back("SPS-024", "Faster HDT-SMP does not react when SPS switches the player's shaft, so SMP may keep moving it while erect "
+            "(floppy while hard). Save, quit to desktop and load again; if it returns, send the support report.");
     if (d.physicsEditorLoaded)
         fixes.emplace_back("SPS-014", "Physics Editor is loaded. It can stay installed, but disable its schlong controls if SPS changes unexpectedly.");
     if (playerContext.physics.failures.load() > 0)
@@ -1118,9 +1162,9 @@ void Save(bool clearLegacyMarker) {
         std::scoped_lock lock(settingsLock);
         copy = settings;
     }
-    if (!SPS::Core::SaveSettings(kIni, copy, clearLegacyMarker)) {
-        logger::error("Failed to save SPS settings to {}", kIni);
-    }
+    const bool saved = SPS::Core::SaveSettings(kIni, copy, clearLegacyMarker);
+    settingsSaveFailed.store(!saved);
+    if (!saved) logger::error("Failed to save SPS settings to {}", kIni);
 }
 
 void QueryArousal(bool force = false) {
@@ -1306,6 +1350,15 @@ int DesiredBend(const Settings& copy) {
     const int softBend = copy.flaccidAngleControl && SoftAngleControlAvailable(copy.bendMethod) ? copy.flaccidBend : 0;
     return std::clamp(static_cast<int>(std::lround(
         softBend + (copy.erectBend - softBend) * progress)), 0, 20);
+}
+
+// Rise/Fall time is for the whole soft-to-erect range, so a small arousal
+// change takes a matching share of it.
+int ArousalTravelMs(const Settings& copy, int from, int to) {
+    const int soft = copy.flaccidAngleControl && SoftAngleControlAvailable(copy.bendMethod) ? copy.flaccidBend : 0;
+    const int range = std::max(1, std::abs(copy.erectBend - soft));
+    const int full = to >= from ? copy.erectionDurationMs : copy.softeningDurationMs;
+    return std::min(full, full * std::abs(to - from) / range);
 }
 
 const char* BendMethodName(int method) {
@@ -1639,6 +1692,15 @@ void ApplyRequestedBend(bool force = false, bool animate = false, bool automatic
     // was accepted, repeatedly sending it is not verification; it only restarts
     // SOS/CBPC movement and produces visible bouncing.
     if (!force && playerContext.position.appliedBend.load() == desired) return;
+    // Rise with arousal plus gradual erection: move towards the new angle
+    // instead of jumping. An unknown current angle (-1, after a mesh rebuild or
+    // a failed step) is restored directly.
+    const int current = playerContext.position.appliedBend.load();
+    if (copy.gradualErection && copy.arousalBasedErection && current >= 0 && current != desired &&
+        !RandomErectionActive() && !AnySceneHasPriority(copy)) {
+        StartBendAnimation(current, desired, ArousalTravelMs(copy, current, desired), false);
+        return;
+    }
     if (auto* player = RE::PlayerCharacter::GetSingleton()) {
         const int previous = playerContext.position.appliedBend.load();
         const bool ok = ApplyBend(static_cast<RE::Actor*>(player), desired, false, animate, automatic);
@@ -1674,7 +1736,11 @@ void ApplyRequestedSoftBend(bool force = false, bool animate = false) {
 
     if (auto* player = RE::PlayerCharacter::GetSingleton()) {
         const int previous = playerContext.position.appliedBend.load();
-        const bool ok = ApplyBend(static_cast<RE::Actor*>(player), desired, true, animate, false);
+        // Not while Soft Body Physics covers for a silent SMP: the clip slowly
+        // raises the resting pose it would swing around. ProbeSkipPostBakeFlaccid=0
+        // sends it again, as after a clean rebuild.
+        const bool restingClip = !(copy.probeSkipPostBakeFlaccid && SoftBodyPhysicsCovers());
+        const bool ok = ApplyBend(static_cast<RE::Actor*>(player), desired, restingClip, animate, false);
         if (playerContext.position.lastMethod.load() < 0) return;
         if (ok && customSoftAngle && previous != desired)
             Record(fmt::format("Soft vertical bend requested: {}/20", desired));
@@ -1815,6 +1881,44 @@ void RequestSoftRecovery(std::string_view reason, bool bake, bool force = false)
 
 void ClearSoftRecovery() { softRecovery.Clear(); }
 
+// FSMP reports no dynamic shaft bone although SMP was asked to take it, and Soft
+// Body Physics (SBP) is installed. SBP swings the shaft by itself whenever nothing
+// else moves it, so SPS stops resetting SMP for a proof it does not get. It keeps
+// checking, and goes back to normal at the first bone FSMP reports. This does not
+// say why SMP is silent: FSMP may also be answering for another skeleton while it
+// still moves this one, and then SBP stays out of the way by its own rule.
+bool SoftBodyPhysicsCovers() { return softRecovery.SmpSilent() && SoftBodyPhysicsLoaded(); }
+bool SmpIgnoresShaftCommands() { return softRecovery.SmpSilent(); }
+
+void TrackSmpSamples(const SPS::Controllers::OwnershipCompletion& completion) {
+    using Change = SPS::Controllers::SoftRecoveryCoordinator::SampleChange;
+    using Purpose = SPS::Controllers::OwnershipPurpose;
+    if (!completion.success) return;
+    // Going erect, SMP should still have held the bones at its SMP-off step.
+    // None means it did not hear the order to let go either.
+    const bool leavingSmp = completion.targetCBPC && completion.purpose == Purpose::switchOwner &&
+        completion.previousKnown && !completion.previousCBPC;
+    if (completion.targetCBPC && !leavingSmp) return;
+    const auto note = [&completion](int dynamicBones) {
+        const auto change = softRecovery.OnSmpSample(dynamicBones, completion.boneCount);
+        if (change == Change::none || !SoftBodyPhysicsLoaded()) return;
+        if (change == Change::wentSilent) {
+            const auto* camera = RE::PlayerCamera::GetSingleton();
+            activityLog.ClearErrorWithPrefixes({ "SMP not proven", "Soft SMP rest rebuild not proven", "SPS-022:" });
+            Record(fmt::format("SMP does not answer for the player's shaft (0/{} bones, three times; {} person view). Soft Body "
+                "Physics swings it while nothing else moves it, so SPS stops resetting SMP and keeps checking",
+                completion.boneCount, camera && camera->IsInFirstPerson() ? "first" : "third"));
+        } else {
+            Record("SMP answers for the player's shaft again; normal soft physics recovery is back");
+            RequestSoftRecovery("SMP answering again", true);
+        }
+    };
+    // A rebuild samples twice: at its SMP-off step and after the reset. For the
+    // other handoffs the first number is not a question SMP should answer "yes".
+    if (leavingSmp || completion.purpose == Purpose::bakeSoft) note(completion.dynamicBonesBefore);
+    if (!leavingSmp) note(completion.dynamicBonesAfter);
+}
+
 // Why the player's scene is not over yet, or nullptr when it is. Matches the
 // scene priority rules: a SexLab or OStim scene only counts while SPS manages
 // that framework and its state is valid, and PPA must have let go.
@@ -1851,6 +1955,7 @@ void RunSoftRecoveryCoordinator(const Settings& copy) {
     in.handoffPending = ownershipController.Read().pending;
     in.animating = playerContext.position.animating.load();
     in.papyrusReady = PapyrusReadyForDispatch();
+    in.skipRebuilds = SoftBodyPhysicsCovers();
     const auto plan = softRecovery.Evaluate(in);
     if (plan.logLongWait && plan.waitingFor)
         Record(fmt::format("SPS-019: Soft physics recovery has waited over a minute for {}; use Repair physics if the shaft looks wrong", plan.waitingFor), true);
@@ -1889,6 +1994,11 @@ void ReportSmpHandoffProof(const SPS::Controllers::OwnershipCompletion& completi
             completion.dynamicBonesAfter, completion.boneCount));
         return;
     }
+    if (proof == SmpHandoffProof::notProven && SoftBodyPhysicsCovers()) {
+        logger::info("SMP still does not answer for the player's shaft ({}/{})",
+            completion.dynamicBonesAfter, completion.boneCount);
+        return;
+    }
     if (proof == SmpHandoffProof::notProven) {
         Record(fmt::format(
             "SMP not proven: {}/{} managed bones were dynamic after the handoff",
@@ -1925,6 +2035,7 @@ void FollowUpSmpProof(const SPS::Controllers::OwnershipCompletion& completion) {
         completion.purpose == Purpose::releaseCBPC || completion.purpose == Purpose::maintainCBPC) return;
     const bool certain =
         ClassifySmpHandoff(completion.dynamicBonesAfter, completion.boneCount) == SmpHandoffProof::certain;
+    if (!certain && SoftBodyPhysicsCovers()) return;
     using FollowUp = SPS::Controllers::SoftRecoveryCoordinator::ProofFollowUp;
     const auto followUp = softRecovery.OnSmpProof(certain, NowMs());
     if (followUp == FollowUp::recheck) {
@@ -2059,6 +2170,7 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
     }
 
     ClearResolvedOwnerError();
+    TrackSmpSamples(completion);
     ReportSmpHandoffProof(completion);
     FollowUpSmpProof(completion);
     using Purpose = SPS::Controllers::OwnershipPurpose;
@@ -2116,12 +2228,16 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
             }
         } else if (!restingPoseAlreadyApplied && !bakedPoseFinal) {
             bool skipFlaccid = false;
-            if (baked && bakeClean) {
+            if (baked && (bakeClean || SoftBodyPhysicsCovers())) {
                 std::scoped_lock lock(settingsLock);
                 skipFlaccid = settings.probeSkipPostBakeFlaccid;
             }
             if (skipFlaccid) logger::info("Probe: post-bake SOSFlaccid resting clip not sent");
             else QueueSoftBendAfterCompletion();
+        }
+        if (baked && !bakeClean && SoftBodyPhysicsCovers()) {
+            Record("Soft pose set; the shaft is left to Soft Body Physics while SMP does not answer");
+            return;
         }
         if (baked && !bakeClean) {
             Record(fmt::format("Soft SMP rest rebuild not proven: the SMP-off step found {}/{} dynamic bones "
@@ -2196,8 +2312,7 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
     // so the gradual rise waited about 2 s for it with CBPC holding the old
     // pose. During a timed rise, confirm after the ramp instead.
     std::int64_t cbpcConfirmDelayMs = 750;
-    if (cbpc && copy.positionControl && copy.gradualErection &&
-        (!copy.arousalBasedErection || RandomErectionActive())) {
+    if (cbpc && copy.positionControl && copy.gradualErection) {
         cbpcConfirmDelayMs = SPS::Core::PoseTargets::SwitchSettleMs(copy.settleDelayMs) +
             std::clamp(copy.erectionDurationMs, 500, 30000) + 750;
     }
@@ -2214,8 +2329,7 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
             // attached, and the first angle write waits for that gap to close.
             const auto settleMs = SPS::Core::PoseTargets::SwitchSettleMs(copy.settleDelayMs);
             playerContext.position.requestedBend.store(DesiredBend(copy));
-            const bool timedGradual = copy.gradualErection &&
-                (!copy.arousalBasedErection || RandomErectionActive());
+            const bool timedGradual = copy.gradualErection;
             // Always deferred through settleDueMs. Starting the ramp or the
             // first angle write here would bypass the attach wait above.
             playerContext.position.settleDueMs.store(now + settleMs);
@@ -2342,9 +2456,7 @@ bool QueueOwnershipHandoff(
 // ramp's own first stage, SOSBend-9, before the switch is dispatched. The ramp
 // then starts from the pose the bones already have.
 void PrimeLowestStageForRise(const Settings& copy) {
-    const bool timedGradual = copy.gradualErection &&
-        (!copy.arousalBasedErection || RandomErectionActive());
-    if (!copy.positionControl || !timedGradual || copy.bendMethod == SPS::Runtime::kBendMethodPose ||
+    if (!copy.positionControl || !copy.gradualErection || copy.bendMethod == SPS::Runtime::kBendMethodPose ||
         PPAOwnsPosition() || AnySceneHasPriority(copy)) return;
     const bool tngBackend = TngLoaded();
     if (!tngBackend && !LegacySosLoaded() && !SosAeNativeLoaded()) return;
@@ -2576,6 +2688,8 @@ void Evaluate(bool force) {
 void Tick() {
     SPS::Runtime::UpdateExecutionClock();
     if (SPS::Runtime::ExecutionPaused()) return;
+    // Before the copy below, so this tick already runs with the new values.
+    SPS::Menu::ApplyAbandonedEdit();
     Settings copy;
     { std::scoped_lock lock(settingsLock); copy = settings; }
     const auto now = NowMs();
@@ -2823,10 +2937,12 @@ void Tick() {
     bool settledNow = false;
     if (!ownershipController.Read().pending && positionController.ClaimSettle(
             now, playerContext.physics.usingCBPC.load(), targetStillWantsCBPC)) {
-        const bool timedGradual = copy.gradualErection &&
-            (!copy.arousalBasedErection || RandomErectionActive());
-        if (timedGradual && !AnySceneHasPriority(copy) && !PPAOwnsPosition())
-            StartGradualErection(DesiredBend(copy), copy.erectionDurationMs);
+        if (copy.gradualErection && !AnySceneHasPriority(copy) && !PPAOwnsPosition()) {
+            const int target = DesiredBend(copy);
+            StartGradualErection(target, copy.arousalBasedErection && !RandomErectionActive()
+                ? ArousalTravelMs(copy, std::max(0, playerContext.position.appliedBend.load()), target)
+                : copy.erectionDurationMs);
+        }
         else
             ApplyRequestedBend(true, true, true);
         settledNow = true;
@@ -3090,6 +3206,8 @@ void ReloadSettingsFromDisk() {
     // Managed commands are permission-gated the same way. Without this, a saved
     // ManagedNPCEnabled=true stayed inactive until the checkbox was toggled.
     SPS::Runtime::ConfigureManagedNpcCommands(result.settings.enabled && result.settings.managedNpcEnabled);
+    settingsSaveFailed.store(false);  // Memory and file match again.
+    SPS::Menu::SettingsReplaced();
     Record("Settings reloaded from SchlongPhysicsSwapper.ini");
 }
 
@@ -3286,6 +3404,7 @@ std::string BuildReport() {
     report.arousal = arousalController.Value();
     report.arousalConnected = arousalController.Connected();
     report.positionBackendReady = PositionBackendAvailable();
+    report.smpSilent = softRecovery.SmpSilent();
     report.ppaLoaded = ppaLoaded;
     report.apiVersion = SPS::API::kVersion;
     report.externalResetNotices = externalResetNotices.load();
@@ -3466,16 +3585,15 @@ void ProcessPendingQuickAction() {
 }
 
 // ---------------------------------------------------------------------------
-// Menu (SKSE Menu Framework). Six pages, each answering one question:
-//   Overview - is it working, and the main switch.
+// Menu. The control panel (frame, Dashboard, theme and widgets) lives in
+// src/menu. The pages below still draw themselves and move there one at a time:
 //   Erection - when SPS switches to erect physics and how fast.
 //   Angles   - where the shaft points.
 //   Scenes   - what happens during SexLab and OStim scenes.
 //   NPCs     - which NPCs get full SPS physics.
 //   Help     - setup check, tests, support report and technical details.
-// Every control is a labelled row (label left, control right) so the pages
-// scan the same way; longer explanations are tooltips on the (?) marker.
-// Settings keys and their meaning are unchanged: only the layout moved.
+// They read and write the panel's draft, so an edit is applied and saved once,
+// when the control is let go.
 // ---------------------------------------------------------------------------
 namespace Menu {
 
@@ -3597,117 +3715,16 @@ bool OslArousalWritesReady() {
     return OslArousedLoaded() && !SloArousedLoaded() && !ClassicArousedLoaded();
 }
 
-// ---- Overview ---------------------------------------------------------------
-void __stdcall RenderOverview() {
-    Settings copy;
-    { std::scoped_lock lock(settingsLock); copy = settings; }
-    const Settings previous = copy;
-    const auto ownership = ownershipController.Read();
-    bool changed = false;
-
-    Diagnostics d;
-    { std::scoped_lock lock(diagnosticsLock); d = diagnostics; }
-    const bool healthChecked = d.checkedAtMs > 0;
-    const bool coreReady = CoreReady(d, copy);
-
-    Menu::Title("Schlong Physics Swapper",
-        fmt::format("Version {}. Soft physics (SMP) when relaxed, erect physics (CBPC) when aroused, switched for you.", kVersion));
-
-    Menu::BeginCard("##sps-overview-status");
-    if (Menu::BeginRows("##sps-overview-status-rows")) {
-        Menu::StatusRow("SPS", !copy.enabled ? "Turned off" : !healthChecked ? "Checking setup..." :
-            (coreReady ? (ownership.known ? "Ready" : "Waiting for the player") : "Needs attention - see Help"),
-            !copy.enabled || !healthChecked || !ownership.known ? 1 : (coreReady ? 2 : 0));
-        Menu::StatusRow("Physics", ownership.known ?
-            (ownership.usingCBPC ? "Erect (CBPC)" : "Soft (SMP)") : "Not decided yet", ownership.known ? 2 : 1);
-        const char* modeStatus[]{ "Automatic - follows arousal", "Always soft (SMP)", "Always erect (CBPC)" };
-        Menu::StatusRow("Mode", modeStatus[std::clamp(copy.mode, 0, 2)], 2);
-        ImGuiMCP::TableNextRow();
-        ImGuiMCP::TableSetColumnIndex(0);
-        ImGuiMCP::AlignTextToFramePadding();
-        ImGuiMCP::TextColored(Menu::kMuted, "Arousal");
-        ImGuiMCP::TableSetColumnIndex(1);
-        // Live arousal that can also be dragged: it follows the arousal mod while
-        // untouched, and writes the real OSL Aroused value when released (the
-        // old separate "test arousal" slider on the Erection page).
-        static float playerArousalSlider{ 0.0F };
-        static bool playerArousalEditing{ false };
-        if (!playerArousalEditing && arousalController.Valid()) playerArousalSlider = arousalController.Value();
-        const std::string suffix = copy.mode == 0 ? fmt::format("(erect at {:.0f})", copy.threshold) :
-            std::string("(not used in this mode)");
-        if (OslArousalWritesReady()) {
-            // The value is printed by the slider; the suffix is literal text, so
-            // any '%' in it would need escaping (it has none).
-            const std::string format = "%.0f / 100  " + suffix;
-            ImGuiMCP::SetNextItemWidth(-1.0F);
-            if (ImGuiMCP::SliderFloat("##sps-overview-arousal", &playerArousalSlider, 0.0F, 100.0F, format.c_str()))
-                playerArousalEditing = true;
-            if (ImGuiMCP::IsItemDeactivatedAfterEdit()) {
-                RequestPlayerOslArousalWrite(playerArousalSlider);
-                playerArousalEditing = false;
-            }
-            if (ImGuiMCP::IsItemHovered() && !playerArousalEditing)
-                ImGuiMCP::SetTooltip("Drag to set arousal. Applied when you let go.");
-        } else {
-            const auto arousalText = arousalController.Valid() ?
-                fmt::format("{:.0f} / 100  {}", arousalController.Value(), suffix) :
-                std::string("Waiting for the arousal mod");
-            ImGuiMCP::ProgressBar(arousalController.Valid() ? arousalController.Value() / 100.0F : 0.0F,
-                Menu::ImVec2(-1.0F, 0.0F), arousalText.c_str());
-        }
-        Menu::StatusRow("Scene", SceneRoleText(), SceneRoleLevel());
-        Menu::EndRows();
-    }
-    Menu::EndCard();
-
-    SectionHeading("MAIN SWITCH");
-    if (Menu::BeginRows("##sps-overview-main")) {
-        Menu::Row("Enable SPS", "Turn SPS off to leave the schlong to your other mods.");
-        changed |= ImGuiMCP::Checkbox("##sps-enabled", &copy.enabled);
-        Menu::Row("Physics mode");
-        const char* modes[]{ "Automatic - follow arousal", "Always soft - use SMP", "Always erect - use CBPC" };
-        changed |= ImGuiMCP::Combo("##sps-mode", &copy.mode, modes, 3);
-        Menu::EndRows();
-    }
-    if (copy.mode == 0)
-        Menu::Note("SPS goes erect when arousal reaches the value on the Erection page. No arousal mod is needed in the other modes.");
-    else
-        Menu::Note(copy.mode == 1 ? "The player stays soft (SMP) until you change the mode." :
-                                     "The player stays erect (CBPC) until you change the mode.");
-
-    SectionHeading("PAGES");
-    const char* guide[][2]{
-        { "Erection", "when SPS goes erect, and how fast" },
-        { "Angles", "where the shaft points when soft, erect and in scenes" },
-        { "Scenes", "SexLab and OStim behaviour, and SexLab futa" },
-        { "NPCs", "give chosen NPCs full SPS physics" },
-        { "Help", "setup check, tests, support report and settings file" },
-    };
-    for (const auto& [page, text] : guide) {
-        ImGuiMCP::Bullet();
-        ImGuiMCP::TextColored(Menu::kAccent, "%s", page);
-        ImGuiMCP::SameLine();
-        ImGuiMCP::TextColored(Menu::kMuted, "- %s", text);
-    }
-    ImGuiMCP::Spacing();
-    if (ImGuiMCP::SmallButton("Refresh status"))
-        if (auto* tasks = SKSE::GetTaskInterface()) tasks->AddTask([] { QueryArousal(true); QuerySexLab(); QuerySexLabRole(); QueryOStimRole(); Evaluate(); });
-
-    if (changed) SaveSettingsAndApply(copy, previous);
-}
-
 // ---- Erection ---------------------------------------------------------------
 void __stdcall RenderErection() {
-    Settings copy;
-    { std::scoped_lock lock(settingsLock); copy = settings; }
-    const Settings previous = copy;
+    Settings copy = SPS::Menu::DraftSettings();
     const auto ownership = ownershipController.Read();
     bool changed = false;
     const bool automatic = copy.mode == 0;
 
     Menu::Title("Erection", "When SPS switches to erect physics, and how fast the angle moves.");
     if (!automatic)
-        Menu::Warn("Physics mode is not Automatic (Overview), so arousal is not used. The timing below still applies.");
+        Menu::Warn("Physics mode is not Automatic (Dashboard), so arousal is not used. The timing below still applies.");
 
     SectionHeading("WHEN");
     ImGuiMCP::BeginDisabled(!automatic);
@@ -3799,14 +3816,12 @@ void __stdcall RenderErection() {
         Menu::EndRows();
     }
 
-    if (changed) SaveSettingsAndApply(copy, previous);
+    if (changed) SPS::Menu::EditSettings(copy);
 }
 
 // ---- Angles -----------------------------------------------------------------
 void __stdcall RenderAngles() {
-    Settings copy;
-    { std::scoped_lock lock(settingsLock); copy = settings; }
-    const Settings previous = copy;
+    Settings copy = SPS::Menu::DraftSettings();
     const auto ownership = ownershipController.Read();
     bool changed = false;
     const bool softAngleAvailable = SoftAngleControlAvailable(copy.bendMethod);
@@ -3894,7 +3909,7 @@ void __stdcall RenderAngles() {
             Menu::Note("SOS/TNG animation stages: 19 positions, SOSBend-9 to SOSBend9. Timing and other rarely changed values are in the settings file.");
     }
 
-    if (changed) SaveSettingsAndApply(copy, previous);
+    if (changed) SPS::Menu::EditSettings(copy);
 }
 
 // ---- Scenes -----------------------------------------------------------------
@@ -3957,9 +3972,7 @@ void RenderFutaSection(const SPS::Runtime::ManagedNpcStatus& managed) {
 }
 
 void __stdcall RenderScenes() {
-    Settings copy;
-    { std::scoped_lock lock(settingsLock); copy = settings; }
-    const Settings previous = copy;
+    Settings copy = SPS::Menu::DraftSettings();
     bool changed = false;
 
     Diagnostics d;
@@ -4026,19 +4039,17 @@ void __stdcall RenderScenes() {
     SectionHeading("SEXLAB FUTA");
     RenderFutaSection(SPS::Runtime::ReadManagedNpcStatus());
 
-    if (changed) SaveSettingsAndApply(copy, previous);
+    if (changed) SPS::Menu::EditSettings(copy);
 }
 
 // ---- NPCs -------------------------------------------------------------------
 void __stdcall RenderNPCs() {
-    Settings copy;
-    { std::scoped_lock lock(settingsLock); copy = settings; }
-    const Settings previous = copy;
+    Settings copy = SPS::Menu::DraftSettings();
     bool changed = false;
 
     Menu::Title("NPCs", "Pick NPCs for full SPS physics. Everyone else keeps their arousal mod's behaviour.");
     if (!copy.enabled)
-        Menu::Warn("SPS is turned off on the Overview page, so NPC control is off.");
+        Menu::Warn("SPS is turned off on the Dashboard, so NPC control is off.");
 
     const auto managed = SPS::Runtime::ReadManagedNpcStatus();
     // Registry access is game-thread-only: the menu queues an intent by FormID.
@@ -4280,16 +4291,14 @@ void __stdcall RenderNPCs() {
             npc.waiting, npc.inScene, npc.pending, npc.completed, npc.deferred, npc.failed, npc.blocked));
     }
 
-    if (changed) SaveSettingsAndApply(copy, previous);
+    if (changed) SPS::Menu::EditSettings(copy);
 }
 
 // ---- Help -------------------------------------------------------------------
 void __stdcall RenderHelp() {
     Diagnostics d;
     { std::scoped_lock lock(diagnosticsLock); d = diagnostics; }
-    Settings copy;
-    { std::scoped_lock lock(settingsLock); copy = settings; }
-    const Settings previous = copy;
+    Settings copy = SPS::Menu::DraftSettings();
     bool changed = false;
     const auto ownership = ownershipController.Read();
     const auto position = positionController.Read();
@@ -4389,7 +4398,9 @@ void __stdcall RenderHelp() {
     SectionHeading("SETTINGS FILE");
     if (ImGuiMCP::Button("Open settings file")) OpenSettingsFile();
     ImGuiMCP::SameLine();
-    if (ImGuiMCP::Button("Reload settings")) ReloadSettingsFromDisk();
+    // Queued so it runs in order with an edit that is still being saved.
+    if (ImGuiMCP::Button("Reload settings"))
+        if (auto* tasks = SKSE::GetTaskInterface()) tasks->AddTask(ReloadSettingsFromDisk);
     ImGuiMCP::SameLine();
     if (ImGuiMCP::Button("Restore recommended")) { UseRecommendedSettings(copy); changed = true; }
     Menu::Note("Rarely changed values live only in the file; Reload applies your edits without restarting. "
@@ -4445,6 +4456,10 @@ void __stdcall RenderHelp() {
             const bool ppaLoaded = ::GetModuleHandleW(L"AccuratePenetration.dll") != nullptr;
             Menu::StatusRow("PPA", ppaLoaded ? (PPAOwnsPosition() ? "Lining up the current scene" : "Ready") : "Not installed",
                 ppaLoaded ? 2 : 1);
+            if (d.softBodyPhysicsLoaded)
+                Menu::StatusRow("Soft Body Physics", SoftBodyPhysicsCovers() ?
+                    "Found - swings the soft shaft while SMP does not answer" :
+                    "Found - steps aside while SMP or CBPC moves the shaft", 2);
             Menu::StatusRow("SOFTBODY", d.softbodyLoaded ? "Ready - automatic scene reload recovery" : "Not installed",
                 d.softbodyLoaded ? 2 : 1);
             Menu::EndRows();
@@ -4505,18 +4520,111 @@ void __stdcall RenderHelp() {
         }
     }
 
-    if (changed) SaveSettingsAndApply(copy, previous);
+    if (changed) SPS::Menu::EditSettings(copy);
 }
+
+// Game thread. Everything the panel shows live, so its drawing never reads the game.
+SPS::Menu::Snapshot TakeMenuSnapshot() {
+    using Level = SPS::Menu::Snapshot::Level;
+    Settings copy;
+    { std::scoped_lock lock(settingsLock); copy = settings; }
+    Diagnostics d;
+    { std::scoped_lock lock(diagnosticsLock); d = diagnostics; }
+    const auto ownership = ownershipController.Read();
+    const auto position = positionController.Read();
+    const auto now = NowMs();
+    const auto* player = RE::PlayerCharacter::GetSingleton();
+    const bool playerLoaded = player && player->Is3DLoaded();
+    const bool checked = d.checkedAtMs > 0;
+
+    SPS::Menu::Snapshot live;
+    if (!copy.enabled) live.status = "Turned off";
+    else if (!playerLoaded) live.status = "Waiting for a loaded game";
+    else if (!checked) live.status = "Checking setup";
+    else if (!CoreReady(d, copy)) { live.status = "Needs attention"; live.statusLevel = Level::problem; }
+    else if (!ownership.known) live.status = "Waiting for the player";
+    else { live.status = "Ready"; live.statusLevel = Level::good; }
+
+    // SPS also reconfirms the current owner from time to time; that is not a switch.
+    const bool switching = ownership.pending && (!ownership.known || ownership.pendingCBPC != ownership.usingCBPC);
+    live.physics = switching ? (ownership.pendingCBPC ? "Switching to erect" : "Switching to soft") :
+        !ownership.known ? "Not decided yet" : ownership.usingCBPC ? "Erect (CBPC)" : "Soft (SMP)";
+    live.physicsLevel = ownership.known && !switching ? Level::good : Level::waiting;
+    live.scene = SceneRoleText();
+    live.sceneLevel = SceneRoleLevel() == 2 ? Level::good : Level::waiting;
+
+    const auto arousal = arousalController.Reading();
+    live.arousalValid = arousal.has_value();
+    live.arousal = arousal.value_or(0.0F);
+    live.arousalWritable = OslArousalWritesReady();
+    live.appliedAngle = position.appliedBend;
+    live.targetAngle = position.animationTargetBend;
+    live.angleMoving = position.animating;
+    live.setupChecked = checked && playerLoaded;
+    live.bonesFound = d.playerBonesFound;
+
+    live.queuedAction = pendingQuickAction.load();
+    if (const auto until = manualPhysicsTestUntilMs.load(); now < until) {
+        live.activeTest = activeManualPhysicsTest.load();
+        live.testUntilMs = until;
+    }
+    live.recordingUntilMs = debugCaptureUntilMs.load();
+    live.randomUntilMs = playerContext.spontaneous.randomUntilMs.load();
+    live.randomSeconds = playerContext.spontaneous.morningActive.load() ? copy.morningErectionDurationSeconds :
+        copy.randomErectionDurationSeconds;
+
+    if (checked) {
+        for (auto& [code, text] : SuggestedFixes(d)) {
+            // Without a loaded player there are no bones to find yet.
+            if (code == "SPS-000" || (code == "SPS-005" && !playerLoaded)) continue;
+            if (live.warnings++ == 0) live.firstWarning = std::move(text);
+        }
+    }
+    live.lastAction = activityLog.Read().lastAction;
+    live.saveFailed = settingsSaveFailed.load();
+    return live;
+}
+
+namespace Classic {
+#include "menu/ClassicMenu.inc"
+}  // namespace Classic
 
 void RegisterMenu() {
     if (!SKSEMenuFramework::IsInstalled()) { Record("SKSE Menu Framework not found", true); return; }
-    SKSEMenuFramework::SetSection(kName);
-    SKSEMenuFramework::AddSectionItem("Overview", RenderOverview);
-    SKSEMenuFramework::AddSectionItem("Erection", RenderErection);
-    SKSEMenuFramework::AddSectionItem("Angles", RenderAngles);
-    SKSEMenuFramework::AddSectionItem("Scenes", RenderScenes);
-    SKSEMenuFramework::AddSectionItem("NPCs", RenderNPCs);
-    SKSEMenuFramework::AddSectionItem("Help", RenderHelp);
+    if (!GetMenuFrameworkModule()) { Record("SKSE Menu Framework is installed but did not load", true); return; }
+    // Written by the installer's "Classic menu" choice.
+    std::error_code error;
+    if (std::filesystem::exists(kClassicMenuMarker, error)) {
+        Classic::RegisterMenu();
+        return;
+    }
+    using SPS::Menu::Page;
+    SPS::Menu::Host host;
+    host.name = kName;
+    host.version = kVersion;
+    host.prefsPath = kMenuPrefs;
+    host.readSettings = [] { std::scoped_lock lock(settingsLock); return settings; };
+    host.nowMs = [] { return NowMs(); };
+    host.queue = [](std::function<void()> task) {
+        if (auto* tasks = SKSE::GetTaskInterface()) tasks->AddTask(std::move(task));
+    };
+    host.applySettings = SaveSettingsAndApply;
+    host.takeSnapshot = TakeMenuSnapshot;
+    host.writeArousal = RequestPlayerOslArousalWrite;
+    host.testSoft = [] { TestPhysicsState(false); };
+    host.testErect = [] { TestPhysicsState(true); };
+    host.repair = RepairPhysics;
+    host.refresh = [] { QueryArousal(true); QuerySexLab(); QuerySexLabRole(); QueryOStimRole(); Evaluate(); };
+    const auto old = [&host](Page page) -> auto& { return host.oldPages[static_cast<std::size_t>(page)]; };
+    old(Page::erection) = RenderErection;
+    old(Page::angles) = RenderAngles;
+    old(Page::scenes) = RenderScenes;
+    old(Page::npcs) = RenderNPCs;
+    old(Page::help) = RenderHelp;
+    if (const char* missing = SPS::Menu::Register(host)) {
+        logger::warn("SKSE Menu Framework is too old for the new menu ({} is missing); using the classic menu", missing);
+        Classic::RegisterMenu();
+    }
 }
 
 class ModEventSink final : public RE::BSTEventSink<SKSE::ModCallbackEvent> {
@@ -4976,6 +5084,37 @@ SchlongPhysicsSwapper_GetAPI_V5() {
         Mod::APIGetAnyActorSceneRole,
         Mod::APIRegisterNpcEventListener,
         Mod::APIUnregisterNpcEventListener
+    };
+    return &api;
+}
+
+extern "C" __declspec(dllexport) const SPS::API::InterfaceV6* __cdecl
+SchlongPhysicsSwapper_GetAPI_V6() {
+    static const SPS::API::InterfaceV6 api{
+        SPS::API::kVersionV6,
+        sizeof(SPS::API::InterfaceV6),
+        Mod::APIGetCapabilitiesV6,
+        Mod::APIIsActorSupported,
+        Mod::APIGetState,
+        Mod::APIRequestPhysics,
+        Mod::APIReleasePhysics,
+        Mod::APINotifyPhysicsReset,
+        Mod::APIRegisterStateListener,
+        Mod::APIUnregisterStateListener,
+        Mod::APIGetArousal,
+        Mod::APIGetErectThreshold,
+        Mod::APIGetActorArousal,
+        Mod::APIIsActorInScene,
+        Mod::APIGetActorSceneRole,
+        Mod::APIRequestRiseHold,
+        Mod::APIReleaseRiseHold,
+        Mod::APIRegisterActorEventListener,
+        Mod::APIUnregisterActorEventListener,
+        Mod::APIGetActorState,
+        Mod::APIGetAnyActorSceneRole,
+        Mod::APIRegisterNpcEventListener,
+        Mod::APIUnregisterNpcEventListener,
+        Mod::APIGetActorSchlong
     };
     return &api;
 }

@@ -1,5 +1,6 @@
 #include "SceneController.h"
 
+#include "PhysicsDecision.h"
 #include "runtime/Compatibility.h"
 #include "runtime/PapyrusGateway.h"
 
@@ -406,6 +407,11 @@ void SceneController::AcceptSexLabRoleResult(std::uint64_t generation, int resul
             state_.sexLab.roleQueryPending.store(false);
             return;
         }
+    } else if (Core::KeepPenetratingRole(state_.sexLab.roleValid.load(), state_.sexLab.role.load(), valid, role)) {
+        // P+ stopped reporting an interaction for this stage. Keep the penetrating
+        // role until the scene ends instead of dropping back to the unknown-role setting.
+        state_.sexLab.roleQueryPending.store(false);
+        return;
     } else if (!valid || role != 1) {
         state_.sexLab.bottomCandidateSinceMs.store(0);
     }

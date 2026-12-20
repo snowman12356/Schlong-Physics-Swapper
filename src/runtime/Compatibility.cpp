@@ -36,6 +36,7 @@ bool CachedCheck(std::atomic<int>& slot, Compute compute)
 
 std::atomic<int> legacySosCache{ -1 };
 std::atomic<int> softbodyCache{ -1 };
+std::atomic<int> softBodyPhysicsCache{ -1 };
 std::atomic<int> classicArousedPluginCache{ -1 };
 std::atomic<int> positionBridgeCache{ -1 };
 std::atomic<int> sexLabClassicCache{ -1 };
@@ -107,9 +108,28 @@ bool FsmpActorApiAvailable()
     return version && *version >= REL::Version{ 4, 0, 1, 0 };
 }
 
+RE::TESFaction* ArousalFaction()
+{
+    if (auto* data = RE::TESDataHandler::GetSingleton()) {
+        if (auto* faction = data->LookupForm<RE::TESFaction>(0x3FC36, "SexLabAroused.esm")) return faction;
+    }
+    return RE::TESForm::LookupByEditorID<RE::TESFaction>("sla_Arousal");
+}
+
 bool SloArousedLoaded()
 {
     return ModuleLoaded(L"SexlabArousedNG.dll");
+}
+
+std::optional<float> ReadSloArousal(RE::Actor* actor)
+{
+    // include/ArousalAPI.h in crajjjj/SexlabArousedNG: thread-safe, sum of the
+    // actor's effects clamped to 0-100.
+    using GetArousalInt = std::int32_t (*)(RE::Actor*);
+    const auto module = GetModuleHandleW(L"SexlabArousedNG.dll");
+    const auto read = module ? reinterpret_cast<GetArousalInt>(GetProcAddress(module, "SLA_GetArousalInt")) : nullptr;
+    if (!read || !actor) return std::nullopt;
+    return static_cast<float>(std::clamp(read(actor), 0, 100));
 }
 
 bool OslArousedLoaded()
@@ -189,6 +209,17 @@ bool LegacySosLoaded()
 bool SoftbodyLoaded()
 {
     return CachedCheck(softbodyCache, [] { return PluginLoaded({ "HDT SMP Object - Simple.esp" }); });
+}
+
+bool SoftBodyPhysicsLoaded()
+{
+    // The extender loads a renamed copy of the plugin, so there is no fixed
+    // module name to ask for.
+    return CachedCheck(softBodyPhysicsCache, [] {
+        std::error_code ec;
+        return ModuleLoaded(L"skyrim_runtime_extender.dll") &&
+            std::filesystem::exists("Data/SKSE/Plugins/skyrim-runtime-extender/softbody.dll", ec);
+    });
 }
 
 bool SexLabClassicLoaded()

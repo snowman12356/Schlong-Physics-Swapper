@@ -48,6 +48,21 @@ Use `-Reconfigure` after changing CMake or dependencies. The ready DLL is copied
 to `out\build\SchlongPhysicsSwapper.dll`. CMake and compiler intermediates live
 under the per-user `SPSBuild` cache rather than in the source tree.
 
+### Menu code
+
+The menu is in `src\menu`. `Theme.h` holds every colour and size, `Widgets` the
+reusable controls, and `Catalog.cpp` one entry per control (label, tooltip, default,
+reset, search). `SettingsDraft` hands an edit to the game thread once the control is
+let go. Pages not yet moved are the `Render*` functions in `src\plugin.cpp`.
+
+The framework's wrappers call their DLL export without checking that it exists, so
+SPS checks `src\menu\FrameworkExports.h` before adding its menu. `Build-Local.ps1`
+stops when that list is out of date; after using a new `ImGuiMCP` function run:
+
+```powershell
+.\tools\Test-MenuExports.ps1 -Update
+```
+
 ## Build the Papyrus bridges
 
 ```powershell

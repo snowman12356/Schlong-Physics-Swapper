@@ -40,6 +40,9 @@ public:
     static constexpr int kMaxRetries = 2;
     static constexpr std::int64_t kRetryDecayMs = 120000;
     static constexpr int kMaxCbpcReleaseAttempts = 3;
+    // Read-backs in a row without one dynamic bone before SMP counts as not
+    // answering. The first handoff and one full rebuild give exactly three.
+    static constexpr int kSilentSamples = 3;
 
     struct Inputs {
         std::int64_t now{ 0 };
@@ -51,6 +54,10 @@ public:
         bool handoffPending{ false };
         bool animating{ false };
         bool papyrusReady{ true };
+        // SMP does not answer for the shaft and Soft Body Physics is there to
+        // swing it: another full SMP reset changes nothing, so a rebuild request
+        // runs as a plain check. A manual repair still rebuilds.
+        bool skipRebuilds{ false };
     };
 
     enum class Action {
@@ -74,6 +81,7 @@ public:
     };
 
     enum class ProofFollowUp { none, recheck, giveUp };
+    enum class SampleChange { none, wentSilent, answersAgain };
 
     void Request(std::string_view reason, bool bake, bool force, std::int64_t now);
     void Clear();
@@ -88,6 +96,10 @@ public:
     // A completed SMP handoff's proof. recheck: ask for a plain check; giveUp:
     // log once (the third unproven proof within kRetryDecayMs).
     [[nodiscard]] ProofFollowUp OnSmpProof(bool certain, std::int64_t now);
+    // One FSMP read-back of the shaft bones. A missing sample (negative count)
+    // says nothing and is ignored.
+    [[nodiscard]] SampleChange OnSmpSample(int dynamicBones, int boneCount);
+    [[nodiscard]] bool SmpSilent() const;
     // A bake failed or was not proven. True: request another bake; false: the
     // retry budget is spent.
     [[nodiscard]] bool AllowBakeRetry(std::int64_t now);
@@ -124,6 +136,7 @@ private:
     bool lastBakeAborted_{ false };
     int smpReproofs_{ 0 };
     std::int64_t lastReproofMs_{ 0 };
+    int silentSamples_{ 0 };
     bool cbpcReleased_{ false };
     int cbpcReleaseAttempts_{ 0 };
 

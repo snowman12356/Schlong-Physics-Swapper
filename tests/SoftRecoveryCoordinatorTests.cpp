@@ -28,6 +28,54 @@ Coordinator::Inputs Soft(std::int64_t now, const char* scene = nullptr)
     return in;
 }
 
+void SilentSmpIsLearnedAndForgotten()
+{
+    using Change = Coordinator::SampleChange;
+    Coordinator c;
+    Expect(c.OnSmpSample(0, 6) == Change::none && c.OnSmpSample(0, 6) == Change::none, "two empty read-backs decide nothing");
+    Expect(!c.SmpSilent(), "not silent after two");
+    Expect(c.OnSmpSample(-1, 6) == Change::none && c.OnSmpSample(0, 0) == Change::none, "a missing sample is ignored");
+    Expect(!c.SmpSilent(), "a missing sample does not count as empty");
+    Expect(c.OnSmpSample(0, 6) == Change::wentSilent && c.SmpSilent(), "the third empty read-back in a row decides");
+    Expect(c.OnSmpSample(0, 6) == Change::none, "reported once");
+    Expect(c.OnSmpSample(1, 6) == Change::answersAgain && !c.SmpSilent(), "one dynamic bone is enough to trust SMP again");
+    (void)c.OnSmpSample(0, 6);
+    (void)c.OnSmpSample(0, 6);
+    (void)c.OnSmpSample(6, 6);
+    Expect(c.OnSmpSample(0, 6) == Change::none && !c.SmpSilent(), "a good read-back restarts the count");
+    (void)c.OnSmpSample(0, 6);
+    (void)c.OnSmpSample(0, 6);
+    Expect(c.SmpSilent(), "silent again");
+    c.ResetSession();
+    Expect(!c.SmpSilent(), "a game load starts over");
+}
+
+void SilentSmpTurnsRebuildsIntoChecks()
+{
+    Coordinator c;
+    auto in = Soft(0);
+    in.skipRebuilds = true;
+    c.Request("the soft rest refresh", true, false, 0);
+    (void)c.Evaluate(in);
+    in.now = 3000;
+    const auto plan = c.Evaluate(in);
+    Expect(plan.action == Action::confirm, "a rebuild runs as a plain check");
+    c.OnDispatched(plan, false);
+    in.now = 9000;
+    Expect(c.Evaluate(in).action == Action::none, "the check finishes the round: no loop");
+
+    c.Request("a manual repair", true, true, 10000);
+    in.now = 12000;
+    const auto repair = c.Evaluate(in);
+    Expect(repair.action == Action::bake, "a manual repair still rebuilds");
+    c.OnDispatched(repair, true);
+
+    in.skipRebuilds = false;
+    c.Request("the soft rest refresh", true, false, 20000);
+    in.now = 22000;
+    Expect(c.Evaluate(in).action == Action::bake, "rebuilds return when SMP answers");
+}
+
 void PlainCheckWaitsForQuiet()
 {
     Coordinator c;
@@ -234,6 +282,8 @@ void ResetSessionForgetsTheRound()
 
 int main()
 {
+    SilentSmpIsLearnedAndForgotten();
+    SilentSmpTurnsRebuildsIntoChecks();
     PlainCheckWaitsForQuiet();
     TriggersMergeIntoOneRound();
     BakeWaitsForTheSceneButCheckDoesNot();

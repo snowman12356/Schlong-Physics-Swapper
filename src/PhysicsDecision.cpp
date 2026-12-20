@@ -6,6 +6,12 @@
 
 namespace SPS::Core {
 
+bool KeepPenetratingRole(bool storedValid, int storedRole, bool newValid, int newRole)
+{
+    return storedValid && storedRole == static_cast<int>(SceneRole::penetrating) &&
+        (!newValid || newRole == static_cast<int>(SceneRole::unknown));
+}
+
 bool SoftHandoffNeedsRetry(bool animating, bool ownerKnown, bool usingCBPC)
 {
     return !animating && (!ownerKnown || usingCBPC);

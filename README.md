@@ -1,4 +1,4 @@
-# Schlong Physics Swapper 2.3.0.6
+# Schlong Physics Swapper 2.3.0.8
 
 Local development build, not a published release; see the GitHub releases for the latest published version.
 Optional NPC support is on the **NPCs** page and is off by default.
@@ -162,13 +162,16 @@ NPC reads. No new requirement is added for players. See
 
 ## Settings
 
-Open SKSE Menu Framework in game, then select **Schlong Physics Swapper**.
-The menu has six pages, each answering one question. Every control is a
-labelled row; hover the **(?)** next to a label for a short explanation.
+Open SKSE Menu Framework in game, then select **Schlong Physics Swapper** >
+**Control panel**. The pages are listed on the left and the search box at the top
+finds any setting. Hover a control for a short explanation and its default. A dot
+marks a setting you changed, with a reset button beside it. Changes are saved when
+you let go of a control; **Undo** at the bottom takes back the last one.
 
-- **Overview**: is SPS working? Status card (SPS, physics, mode, live arousal
-  that can be dragged to set the player's OSL Aroused value, current scene role), the main on/off switch and physics mode
-  (Automatic, Always Soft, Always Erect), and a short guide to the other pages.
+- **Dashboard**: is SPS working? Live status bars (arousal, which can be dragged
+  to set the player's OSL Aroused value, angle stage and physics bones), the main
+  on/off switch, the physics mode (Automatic, Always Soft, Always Erect), and the
+  soft/erect tests and repair.
 - **Erection**: when SPS goes erect (erect-at arousal, soft return gap,
   optional rise with arousal), how fast (**Rise time** and **Fall time**,
   0.5-30 seconds for the full `SOSBend-9` to `SOSBend9` travel in 18 even
@@ -188,6 +191,10 @@ labelled row; hover the **(?)** next to a label for a short explanation.
 - **Help**: setup check with plain-language fixes, soft/erect tests and
   repair, the 30-second recording and support report, the settings file
   buttons (open, reload, restore recommended) and collapsed technical details.
+- **Settings**: the size of the menu and its animations.
+
+How the menu looks, and which sections are open, is kept in
+`Data/SKSE/Plugins/SchlongPhysicsSwapper_Menu.ini`. It is safe to delete.
 
 Rarely changed timing, recovery and compatibility values are in the settings
 file rather than the menu.

@@ -17,7 +17,7 @@ std::string FormatSupportReport(const SupportReportInput& input)
         "Schlong Physics Swapper {} diagnostics\n"
         "SkyrimRuntime={} SKSE={}\n"
         "DLLs: MenuFramework={} OSL={} SLO={} FSMP={} CBPC={} SexLab={} OStim={} SOS={}\n"
-        "Compatibility: TNG={} PositionBackend={} ClassicSexLabAroused={} SexLabRoleBridge={} SexLabClassic={} OStimRoleBridge={} SOFTBODY={} PPA={} PhysicsEditor={} SOSPhysicsManager={} AutoPhysicsReset={} GPUSMPPhysicsNG={} CrashLogger={}\n"
+        "Compatibility: TNG={} PositionBackend={} ClassicSexLabAroused={} SexLabRoleBridge={} SexLabClassic={} OStimRoleBridge={} SOFTBODY={} PPA={} PhysicsEditor={} SOSPhysicsManager={} AutoPhysicsReset={} GPUSMPPhysicsNG={} CrashLogger={} SoftBodyPhysics={} SMPSilent={}\n"
         "OwnershipEvidence=completed-commands LiveMotionVerified=false (engine read-back unavailable)\n"
         "Engine={} StateKnown={} HandoffPending={} PendingTarget={} Arousal={:.1f} Provider={} ProviderConnected={} SexLabActive={} SexLabConnected={} SexLabRole={} SexLabRoleValid={} OStimActive={} OStimConnected={} OStimRole={} OStimRoleValid={}\n"
         "CompatibilityAPI=V{} ActiveRequests={} ActiveRequester={} Accepted={} Released={} ResetNotices={} OwnerRepairs={} LastOwnerRepairMs={}\n"
@@ -34,7 +34,7 @@ std::string FormatSupportReport(const SupportReportInput& input)
         d.tngPluginLoaded, input.positionBackend, d.classicArousedPluginLoaded,
         d.sexLabRoleBridgePresent, d.sexLabClassic, d.ostimRoleBridgePresent, d.softbodyLoaded, input.ppaLoaded,
         d.physicsEditorLoaded, d.sosPhysicsManagerLoaded, d.autoPhysicsResetLoaded, d.gpuSmpPhysicsLoaded,
-        d.crashLoggerLoaded,
+        d.crashLoggerLoaded, d.softBodyPhysicsLoaded, input.smpSilent,
         ownership.known ? (ownership.usingCBPC ? "CBPC" : "SMP") : "unknown",
         ownership.known, ownership.pending,
         ownership.pending ? (ownership.pendingCBPC ? "CBPC" : "SMP") : "none",

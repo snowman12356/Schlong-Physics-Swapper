@@ -1,4 +1,4 @@
-# SPS compatibility API (V1 to V5)
+# SPS compatibility API (V1 to V6)
 
 The SPS API lets another SKSE plugin cooperate with Schlong Physics Swapper
 without linking against it or making it a required dependency.
@@ -211,6 +211,42 @@ bridges (`SPS_PositionBridge` v7; `SPS_SexLabBridge` v6 or newer for SexLab; the
 older bridge, NPC scene and role reads stay `NotReady`.
 
 Not verified in game yet: layout-checked and built only.
+
+## Does the actor have a schlong (V6)
+
+`SchlongPhysicsSwapper_GetAPI_V6` returns `InterfaceV6`: the V5 layout unchanged, plus
+`GetActorSchlong`. Check `version == kVersionV6`, `size >= sizeof(InterfaceV6)` and the
+capability bit `kCapabilityActorSchlong` (`1u << 15`). Read-only, game thread, no
+Papyrus stack per call.
+
+`GetActorSchlong(formID, ActorSchlongSnapshot*)` answers for the **player and managed
+NPCs**. Pass a snapshot with `apiVersion = kVersionV6` and
+`size = sizeof(ActorSchlongSnapshot)`; it is written only on `Success`.
+
+| `state` | Meaning |
+|---|---|
+| `Unknown` (0) | No supported framework, or SPS could not read one. **Not** "no schlong": keep your normal behaviour. |
+| `None` (1) | Every installed framework says this actor has none. |
+| `HasSchlong` (2) | At least one says it has one, including while armour hides the mesh. |
+
+`source` says which framework decided: `SosAe` (1), `SosClassic` (2), `TNG` (3), or `None`
+with `Unknown`. `addonName` is filled for SOS AE only.
+
+Results: `NotReady` until SOS AE has been read for the actor (a few seconds after a
+load) or while the actor is not loaded; `UnsupportedActor` for any other actor.
+SOS AE answers are refreshed about every 5 seconds, so an addon change shows after
+that. While SPS is turned off they are not refreshed, so a `None` answer becomes `NotReady`.
+Right after a new game SOS AE may not have assigned an addon yet, so the first answer can
+be `None` for a few seconds.
+
+How each is read:
+
+- **SOS AE:** `SOSAE_SKSE.GetActorAddonName`; an empty name is `None`.
+- **Classic SOS:** membership of `SOS_SchlongifiedFaction` (`Schlongs of Skyrim.esp`, `0x00AFF8`).
+- **TNG:** TNG's own test: the actor's skin has slot 52, and a female also has the
+  `TNG_Gentlewoman` keyword (`TheNewGentleman.esp`, `0xFF8`). Needs `TheNewGentleman.dll`.
+
+Classic SOS was checked against the files of Schlongs of Skyrim SE 1.1.4 and TNG against TNG 4.2.7. None of the three is verified in game yet.
 
 ## Requesting physics
 

@@ -28,6 +28,7 @@ struct Snapshot {
     bool autoPhysicsResetLoaded{ false };
     bool gpuSmpPhysicsLoaded{ false };
     bool softbodyLoaded{ false };
+    bool softBodyPhysicsLoaded{ false };
     bool crashLoggerLoaded{ false };
     int playerBonesFound{ 0 };
     int xmlFiles{ 0 };

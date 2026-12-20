@@ -48,6 +48,12 @@ int main(int argc, char** argv)
     state.arousal = 100.0F;
     state.arousalValid = true;
     Expect(!SPS::Core::NormalSettingsWantCBPC(settings, state), "manual soft always requests SMP");
+    Expect(SPS::Core::KeepPenetratingRole(true, 2, true, 0), "penetrating role kept when the next reading is not identified");
+    Expect(SPS::Core::KeepPenetratingRole(true, 2, false, 0), "penetrating role kept when the next reading is invalid");
+    Expect(!SPS::Core::KeepPenetratingRole(true, 2, true, 1), "explicit receiving role is not held back");
+    Expect(!SPS::Core::KeepPenetratingRole(true, 2, true, 2), "penetrating reading passes through");
+    Expect(!SPS::Core::KeepPenetratingRole(false, 2, true, 0), "no stored role means nothing to keep");
+    Expect(!SPS::Core::KeepPenetratingRole(true, 1, true, 0), "a receiving role is never kept as penetrating");
 
     settings.mode = 2;
     state.arousal = 0.0F;
