@@ -30,6 +30,7 @@
 #include "runtime/SchlongPresence.h"
 #include "runtime/ApiActorReads.h"
 #include "runtime/BasicNpcRuntime.h"
+#include "controllers/BasicNpcPool.h"
 #include "runtime/ManagedNpcRuntime.h"
 #include "runtime/PapyrusGateway.h"
 #include "runtime/PhysicsOwnershipAdapter.h"
@@ -4240,7 +4241,8 @@ void __stdcall RenderNPCs() {
             Menu::EndRows();
         }
         const auto npc = SPS::Runtime::ReadBasicNpcStatus();
-        Menu::Note(fmt::format("{}  -  nearby: {} / 8", npc.state, npc.tracked));
+        Menu::Note(fmt::format("{}  -  nearby: {} / {}", npc.state, npc.tracked,
+            SPS::Controllers::BasicNpcPool::kCapacity));
 
         ImGuiMCP::BeginDisabled(!oslReady);
         struct SliderState { float value{ 0.0F }; bool editing{ false }; };

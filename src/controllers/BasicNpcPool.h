@@ -37,17 +37,22 @@ struct BasicNpcEntry {
 };
 
 // Game-thread-only, transient basic behavior. Full managed membership remains
-// separate. Next services at most one actor per tick, with a hard actor cap.
+// separate. NextTurn hands out one actor per eight pooled each tick, so every
+// actor is sampled within two seconds, inside the policy's freshness window.
 class BasicNpcPool {
 public:
-    static constexpr std::size_t kCapacity = 8;
+    static constexpr std::size_t kCapacity = 16;
+    static constexpr std::size_t kActorsPerTurnStep = 8;
+    static constexpr std::size_t kMaxPerTurn = kCapacity / kActorsPerTurnStep;
+    using Turn = std::array<BasicNpcEntry*, kMaxPerTurn>;
     static constexpr std::int64_t kTickMs = 250;
     [[nodiscard]] BasicNpcEntry* Add(std::uint32_t formID, std::uint32_t handle, std::uintptr_t root,
         std::shared_ptr<std::atomic<bool>> permission = {});
     [[nodiscard]] BasicNpcEntry* Find(ActorWorkTicket ticket);
     [[nodiscard]] BasicNpcEntry* Find(std::uint32_t formID);
     [[nodiscard]] std::vector<ActorWorkTicket> Tickets() const;
-    [[nodiscard]] BasicNpcEntry* Next(std::int64_t now);
+    // Unused places are null.
+    [[nodiscard]] Turn NextTurn(std::int64_t now);
     bool Remove(ActorWorkTicket ticket);
     void Reset();
 private:

@@ -49,7 +49,7 @@ a product choice materially affects how they will use NPC support.
 | Decision | Proposed starting point | Evidence or choice still needed |
 | --- | --- | --- |
 | Selecting an NPC | Explicit selection with Add/Remove controls and a managed list | Choose the selection interaction supported by the existing menu/game APIs |
-| Initial capacity | One fully managed NPC alongside the player; basic test capped at eight nearby actors | Basic cap chosen for the 2026-10-03 test, not a measured release limit; see runtime notes |
+| Initial capacity | One fully managed NPC alongside the player; basic mode capped at sixteen nearby actors | Raised from eight on 2026-12-21 at the owner's request; not a measured limit; see runtime notes |
 | NPC settings | A separate shared NPC settings group, initially using familiar SPS defaults | Confirm whether individual overrides are needed in the first release; never make NPC edits change player settings |
 | Remembering NPCs | Save-specific managed membership | Verify reference resolution and define temporary/spawned actor eligibility before choosing the storage format |
 | Activation | Explicit opt-in; no NPCs enrolled on update | Basic test uses separate enable/OSL SOS-disabled confirmation, both false by default; disable stops commands and leaves the last pose |

@@ -238,7 +238,7 @@ void TickBasicNpcs(bool enabled, bool providerSosDisabled, std::int64_t allowedA
             reinterpret_cast<std::uintptr_t>(actor->Get3D()) != entry->root) Remove(ticket);
     }
     // At most 32 existing high-process handles per second. No world/form scan,
-    // no retained process-list iterators, and never more than eight basic NPCs.
+    // no retained process-list iterators, and never more than sixteen basic NPCs.
     if (now >= discoveryAt && pool.Tickets().size() < BasicNpcPool::kCapacity) {
         discoveryAt = now + 1000;
         if (auto* lists = RE::ProcessLists::GetSingleton()) {
@@ -257,7 +257,8 @@ void TickBasicNpcs(bool enabled, bool providerSosDisabled, std::int64_t allowedA
             }
         }
     }
-    if (auto* entry = pool.Next(now)) {
+    for (auto* entry : pool.NextTurn(now)) {
+        if (!entry) continue;
         const auto actor = RE::Actor::LookupByHandle(entry->handle);
         if (Eligible(actor.get(), player)) Service(*entry, actor.get(), now, allowedAfterMs, playerBusy);
     }

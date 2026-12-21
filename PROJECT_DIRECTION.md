@@ -62,6 +62,10 @@ also in git history and the vault dev logs).
 
 - **Branch:** `codex/codebase-rework`. The 2.3.0.5 work below was committed on 2026-11-26 as
   one checkpoint on top of `558a7ef` (2.3.0.4 reverted to 2.3.0.3); see `git log`. Not pushed.
+- **Basic NPC limit 8 -> 16 (2026-12-21, owner request; built and tests pass, installed in the test mod 16:27, not checked
+  in game):** above eight actors two are serviced per tick, so each is still sampled within 2 s (the
+  policy drops samples older than 2.5 s). Bridge request ledger 64 -> 128. Still opt-in, no INI,
+  co-save or Papyrus change. About double the Papyrus calls with 16 NPCs nearby.
 - **Public API V6, actor has a schlong (2026-12-19, built and tests pass, NOT installed, released or
   checked in game; included in the 2.3.0.7 ZIP rebuilt the same day):** `GetActorSchlong` for the player and managed NPCs, for
   the Schlong Cloth Collider. SOS AE from the identity cache, classic SOS from faction `0x00AFF8`,
@@ -447,8 +451,8 @@ also in git history and the vault dev logs).
   method. Managed NPC state changes are logged (throttled to 10 s for repeats).
 - **Basic (unmanaged) NPCs** follow OSL 2.9.3's SOS mapping (commit `b1f85b6`):
   `int(arousal)/4 - 14`, below -9 `SOSFlaccid`, cap `SOSBend9`, skipped in scenes,
-  never repeated. Up to 8 nearby adult humanoids with a Gen01 node, 32 handles
-  inspected per second, one actor serviced per 250 ms, default off, requires
+  never repeated. Up to 16 nearby adult humanoids with a Gen01 node, 32 handles
+  inspected per second, one actor serviced per 250 ms (two above eight), default off, requires
   confirmation that OSL's own SOS control is disabled. Basic NPCs only receive SOS
   events, never a physics switch.
 - **NPC gate:** `playerBusy` for NPC work excludes animating/relaxing (they do not

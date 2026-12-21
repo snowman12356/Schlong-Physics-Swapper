@@ -20,7 +20,7 @@ using Completion = std::function<void(Controllers::ActorWorkTicket, float)>;
 
 // This is an internal ceiling on outstanding calls, not a user-facing managed
 // actor limit. There is also at most one outstanding call per actor/kind.
-Controllers::ActorRequestLedger requests{ 64 };
+Controllers::ActorRequestLedger requests{ 128 };
 
 struct VersionProbe {
     explicit VersionProbe(int expectedVersion) : expected(expectedVersion) {}

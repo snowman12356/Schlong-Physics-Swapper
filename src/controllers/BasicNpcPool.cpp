@@ -77,20 +77,25 @@ std::vector<ActorWorkTicket> BasicNpcPool::Tickets() const
     return result;
 }
 
-BasicNpcEntry* BasicNpcPool::Next(std::int64_t now)
+BasicNpcPool::Turn BasicNpcPool::NextTurn(std::int64_t now)
 {
     // The worker sleeps 250 ms, but game tasks land on frames. Preserve cadence
     // with a small frame tolerance so 240/260 ms arrivals don't skip half the
     // actors' turns. The worker still queues at most one coalesced task per wake.
     constexpr std::int64_t frameTolerance = 25;
-    if (now < 0 || now + frameTolerance < nextAt_) return nullptr;
+    Turn turn{};
+    if (now < 0 || now + frameTolerance < nextAt_) return turn;
     nextAt_ = std::max(nextAt_ + kTickMs, now + kTickMs - frameTolerance);
-    for (std::size_t i = 0; i < kCapacity; ++i) {
+    const auto pooled = static_cast<std::size_t>(std::ranges::count_if(entries_,
+        [](const auto& entry) { return entry && entry->work.Lease().Valid(); }));
+    const auto wanted = (pooled + kActorsPerTurnStep - 1) / kActorsPerTurnStep;
+    std::size_t taken = 0;
+    for (std::size_t i = 0; i < kCapacity && taken < wanted; ++i) {
         auto* entry = entries_[cursor_].get();
         cursor_ = (cursor_ + 1) % kCapacity;
-        if (entry && entry->work.Lease().Valid()) return entry;
+        if (entry && entry->work.Lease().Valid()) turn[taken++] = entry;
     }
-    return nullptr;
+    return turn;
 }
 
 bool BasicNpcPool::Remove(ActorWorkTicket ticket)

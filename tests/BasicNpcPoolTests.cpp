@@ -17,20 +17,20 @@ int RunBasicNpcPoolTests()
         "invalid identities, player and absent 3D cannot join the basic pool");
     for (std::uint32_t i = 0; i < BasicNpcPool::kCapacity; ++i)
         expect(pool.Add(100 + i, 200 + i, 300 + i, permission) != nullptr, "eligible basic actor admitted");
-    expect(!pool.Add(999, 999, 999) && pool.Tickets().size() == 8, "basic actor count is strictly bounded");
+    expect(!pool.Add(999, 999, 999) && pool.Tickets().size() == 16, "basic actor count is strictly bounded");
     const auto firstTicket = pool.Find(100)->work.Ticket();
     const auto lease = pool.Find(firstTicket)->work.Lease();
     expect(pool.Add(100, 200, 300)->work.Ticket() == firstTicket && !pool.Add(100, 201, 300) && !pool.Add(100, 200, 301),
         "duplicate discovery keeps identity; changed handle or 3D cannot reuse it");
     std::set<std::uint32_t> visited;
     for (std::int64_t time = 0; time < 2000; time += 250) {
-        auto* entry = pool.Next(time);
-        expect(entry != nullptr, "one actor serviced each scheduled tick");
-        if (entry) visited.insert(entry->work.Ticket().formID);
-        expect(pool.Next(time + 1) == nullptr, "repeat ticks cannot multiply actor work");
+        const auto turn = pool.NextTurn(time);
+        expect(turn[0] && turn[1] && turn[0] != turn[1], "two different actors serviced each tick at the cap");
+        for (auto* entry : turn) if (entry) visited.insert(entry->work.Ticket().formID);
+        expect(!pool.NextTurn(time + 1)[0], "repeat ticks cannot multiply actor work");
     }
-    expect(visited.size() == 8 && pool.Next(2000)->work.Ticket() == firstTicket,
-        "all eight actors receive a turn within two seconds");
+    expect(visited.size() == BasicNpcPool::kCapacity && pool.NextTurn(2000)[0]->work.Ticket() == firstTicket,
+        "all sixteen actors receive a turn within two seconds");
 
     ManagedActorRegistry managed{ 1 };
     const auto managedTicket = managed.SetLoaded(managed.Add(100).ticket, true);
@@ -85,10 +85,12 @@ int RunBasicNpcPoolTests()
         for (std::uint32_t i = 0; i < count; ++i) (void)cadence.Add(100 + i, 200 + i, 300 + i);
         for (std::int64_t tick = 0; tick < 80; ++tick) {
             const auto now = tick * 250 - (tick % 2 ? 10 : 0);
-            auto* current = cadence.Next(now);
-            expect(current != nullptr, "frame jitter does not skip a scheduled actor turn");
-            if (!current) continue;
-            if (current->sceneRequest.Begin(now, 1000)) {
+            const auto turn = cadence.NextTurn(now);
+            expect(turn[0] != nullptr, "frame jitter does not skip a scheduled actor turn");
+            expect((turn[1] != nullptr) == (count > BasicNpcPool::kActorsPerTurnStep),
+                "up to eight actors keep one actor per tick");
+            for (auto* current : turn) {
+                if (!current || !current->sceneRequest.Begin(now, 1000)) continue;
                 expect(current->sceneAt < 0 || now - current->sceneAt <= BasicNpcPolicy::kFreshMs,
                     "scene samples remain within freshness budget at every actor count");
                 current->sceneAt = now;
