@@ -309,6 +309,22 @@ void __stdcall RenderErection() {
         ImGuiMCP::TextColored(Menu::kMuted, "Available while erect.");
     }
 
+    SectionHeading("REALISTIC TIMING");
+    if (Menu::BeginRows("##sps-erection-realistic")) {
+        Menu::Row("Realistic timing", "Erections last 5 to 30 game minutes, a different length each time. "
+            "When arousal reaches 100 the timer starts, and when it ends arousal goes back to 0.");
+        changed |= ImGuiMCP::Checkbox("##sps-realistic", &copy.realisticTiming);
+        Menu::EndRows();
+    }
+    if (copy.realisticTiming) {
+        const float scale = GameTimeScale();
+        Menu::Note(fmt::format("At your game's time speed: {:.0f} to {:.0f} real seconds.",
+            SPS::Controllers::RealisticTiming::RealMs(SPS::Controllers::RealisticTiming::kErection.shortest, scale) / 1000.0,
+            SPS::Controllers::RealisticTiming::RealMs(SPS::Controllers::RealisticTiming::kErection.longest, scale) / 1000.0));
+        if (!OslArousalWritesReady())
+            Menu::Note("Your arousal mod's value cannot be changed by SPS. The shaft still goes soft and rests, but arousal stays as it is.");
+    }
+
     SectionHeading("RANDOM ERECTIONS");
     if (Menu::BeginRows("##sps-erection-random")) {
         Menu::Row("Allow random erections", "Now and then the player becomes erect for a while, whatever the arousal.");
@@ -318,8 +334,10 @@ void __stdcall RenderErection() {
         changed |= ImGuiMCP::SliderInt("##sps-random-min", &copy.randomErectionMinMinutes, 1, 120, "%d min");
         Menu::Row("Longest gap");
         changed |= ImGuiMCP::SliderInt("##sps-random-max", &copy.randomErectionMaxMinutes, 1, 240, "%d min");
-        Menu::Row("Lasts");
+        ImGuiMCP::BeginDisabled(copy.realisticTiming);
+        Menu::Row("Lasts", copy.realisticTiming ? "Realistic timing picks the length." : "How long a random erection lasts.");
         changed |= ImGuiMCP::SliderInt("##sps-random-duration", &copy.randomErectionDurationSeconds, 5, 600, "%d s");
+        ImGuiMCP::EndDisabled();
         ImGuiMCP::EndDisabled();
         Menu::EndRows();
     }
@@ -845,7 +863,7 @@ void __stdcall RenderHelp() {
         if (auto* tasks = SKSE::GetTaskInterface()) tasks->AddTask(RefreshDiagnostics);
     Menu::EndCard();
     if (OslArousedLoaded())
-        Menu::Warn("OSL Aroused 2.9.3+: turn off Enable SOS so OSL does not fight SPS for the player's angle.");
+        Menu::Warn("OSL Aroused 2.9.2+: turn off Enable SOS so OSL does not fight SPS for the player's angle.");
     else if (SloArousedLoaded())
         Menu::Warn("SLO Aroused NG: turn off Use SOS so SLO does not fight SPS for the player's angle.");
     else if (d.classicArousedPluginLoaded)

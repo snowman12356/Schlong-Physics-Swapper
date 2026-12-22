@@ -41,8 +41,8 @@ struct Settings {
     bool gradualErection{ true };
     bool arousalBasedErection{ false };
     float erectionStartArousal{ 20.0F };
-    int erectionDurationMs{ 3000 };
-    int softeningDurationMs{ 5000 };
+    int erectionDurationMs{ 8000 };
+    int softeningDurationMs{ 8000 };
     bool randomErections{ false };
     int randomErectionMinMinutes{ 15 };
     int randomErectionMaxMinutes{ 45 };
@@ -50,6 +50,9 @@ struct Settings {
     bool randomErectionSafeMoments{ true };
     bool spontaneousRefractory{ true };
     int refractoryMinutes{ 5 };
+    // Erection lengths and rest in game minutes, picked anew each time. Arousal at
+    // its maximum starts a timer that ends with arousal back at 0. Off by default.
+    bool realisticTiming{ false };
     bool morningErections{ false };
     int morningErectionDurationSeconds{ 90 };
     bool equipmentChangeRecovery{ true };

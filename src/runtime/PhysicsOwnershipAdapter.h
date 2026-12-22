@@ -10,16 +10,18 @@
 
 namespace SPS::Runtime {
 
-// Paired SPS_FSMPBridge.pex must report this exact version (bridge v12).
-inline constexpr int kPhysicsBridgeVersion = 12;
+// Paired SPS_FSMPBridge.pex must report this exact version (bridge v13).
+inline constexpr int kPhysicsBridgeVersion = 13;
 
 // Ownership timeouts. A stack that was queued but never entered is retired
-// after the queued limit (cancelling it is safe: it cannot enter afterwards).
+// after Controllers::QueuedWaitLimitMs (cancelling it is safe: it cannot enter
+// afterwards).
 // A stack that has entered is left to finish until the hard limit; its own
 // waits are bounded, so it returns well before that on a healthy game.
-inline constexpr std::int64_t kOwnershipQueuedTimeoutMs = 5000;
 // Counted from Begin, so it includes up to 5 s of queueing; the longest stack
-// (bounded 10 s barrier wait plus the bake's own waits) fits with margin.
+// (bounded 10 s barrier wait plus the bake's own waits) fits with margin. After a
+// load the queueing may take 15 s, but only for an ordinary handoff or the CBPC
+// release, which have no barrier wait.
 inline constexpr std::int64_t kOwnershipRunningTimeoutMs = 30000;
 // NPC ownership requests stay valid for the stack as long as the NPC
 // controller waits for it.
@@ -72,15 +74,20 @@ OwnershipDispatchResult SetPlayerPhysicsOwner(
     std::int64_t nowMs,
     OwnershipCompletion completion);
 
+// CBPC stop on the player's six shaft bones after a game load, and nothing else.
+// Unlike SetPlayerPhysicsOwner it does not wait for the bridge version query: that
+// answer can take seconds while other mods start up, and CBPC runs next to SMP for
+// all of it. An older bridge has no such function, so nothing can run there.
+OwnershipDispatchResult ReleasePlayerCbpc(
+    std::int64_t allowedAfterMs,
+    std::int64_t nowMs,
+    OwnershipCompletion completion);
+
 // Actor-specific ownership dispatch for explicitly managed NPCs. This reuses
 // the same ordered operation gate and bridge version as the player path, so an
 // NPC handoff can never overlap a player handoff. The caller must hold a live
-// managed-actor lease; the bridge re-verifies the actor before every mutation
-// and reports -1 when the target changed or the stack went stale.
-//
-// `preparation` follows SPS_FSMPBridge.SetActorOwnerV3: 0 ordinary handoff,
-// 1 full reset. The NPC path deliberately omits the player-only SOS bend and
-// soft-pose alignment steps, which depend on player-scoped settings.
+// managed-actor lease; the bridge re-verifies the actor before every mutation.
+// `preparation` and the result layout: SPS_FSMPBridge.SetActorOwnerV3.
 OwnershipDispatchResult SetActorPhysicsOwner(
     Controllers::ActorWorkLease lease,
     RE::Actor* actor,

@@ -71,6 +71,12 @@ void PhysicsOwnershipController::ResetPending()
     state_.smpOffReassertAfterMs.store(0);
 }
 
+void PhysicsOwnershipController::ResetSession()
+{
+    ResetPending();
+    state_.lastConfirmedCBPC.store(false);
+}
+
 bool PhysicsOwnershipController::Supersede(bool targetCBPC)
 {
     if (!state_.pending.load() || state_.pendingCBPC.load() == targetCBPC ||
@@ -159,7 +165,10 @@ OwnershipCompletion PhysicsOwnershipController::Finish(
         // treat as confirmed; force the next policy evaluation to reassert the
         // requested state with a fresh ordered transaction.
         state_.known.store(false);
-        state_.retryAfterMs.store(now + 1000);
+        // The CBPC release after a load is only a head start: the first handoff
+        // was waiting for it and may follow at once.
+        state_.retryAfterMs.store(
+            result.purpose == OwnershipPurpose::releaseCBPC ? 0 : now + 1000);
         return result;
     }
 
@@ -172,6 +181,8 @@ OwnershipCompletion PhysicsOwnershipController::Finish(
         if (result.smpDriftDetected) ++state_.smpDriftDetections;
     }
     if (result.purpose == OwnershipPurpose::switchOwner) {
+        result.leftCBPC = !result.targetCBPC && state_.lastConfirmedCBPC.load();
+        state_.lastConfirmedCBPC.store(result.targetCBPC);
         state_.usingCBPC.store(result.targetCBPC);
         state_.known.store(true);
         state_.lastSwitchMs.store(now);

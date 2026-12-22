@@ -153,6 +153,7 @@ void DrawStatus(PageContext& page)
         DrawCountdown("test", live.activeTest == 1 ? "Erect test" : "Soft test", live.testUntilMs - now, 10);
     DrawCountdown("recording", "Recording for the support report", live.recordingUntilMs - now, 30);
     DrawCountdown("random", "Random erection", live.randomUntilMs - now, live.randomSeconds);
+    DrawCountdown("erection", "Erection timer", live.erectionUntilMs - now, live.erectionSeconds);
 }
 
 void DrawMain(PageContext& page)

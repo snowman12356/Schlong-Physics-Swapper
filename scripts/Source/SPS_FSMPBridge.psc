@@ -1,7 +1,7 @@
 Scriptname SPS_FSMPBridge Hidden
 
 Int Function GetSPSBridgeVersion() Global
-    Return 12
+    Return 13
 EndFunction
 
 Bool Function EnterOperation(String token) Global Native
@@ -16,12 +16,69 @@ Bool Function ResetBarrierPassed(String token) Global Native
 Bool Function OwnershipRequestCurrent(String token, Actor targetActor) Global Native
 Actor Function ResolveOwnershipRequest(String token) Global Native
 
+; CBPC release right after a game load. CBPC forgets its stop flags on every load
+; and then simulates the shaft next to SMP until SPS stops it. This only stops CBPC
+; on the six bones: no FSMP call, no pose, no reset. It is a function of its own so
+; the plugin can send it together with the version query, without waiting for that
+; answer: a bridge that is too old does not have it and nothing runs.
+; Same result layout as SetPlayerOwnerV3; no bone is sampled.
+Int[] Function ReleasePlayerCBPC(String token) Global
+    Int[] result = new Int[4]
+    result[1] = -1
+    result[3] = -1
+    If !EnterOperation(token)
+        Return result
+    EndIf
+    Actor targetActor = Game.GetPlayer()
+    If targetActor == None
+        Return result
+    EndIf
+    String[] bones = GetPhysicsBones()
+    result[2] = bones.Length
+    If !StopPlayerCBPC(token, targetActor, bones)
+        Return result
+    EndIf
+    If OperationCurrent(token) && targetActor.Is3DLoaded()
+        result[0] = 1
+    EndIf
+    Return result
+EndFunction
+
+; Stops CBPC on the bones. False when the operation went stale or the player's 3D unloaded.
+Bool Function StopPlayerCBPC(String token, Actor targetActor, String[] bones) Global
+    Int index = 0
+    While index < bones.Length
+        If !OperationCurrent(token) || !targetActor.Is3DLoaded()
+            Return False
+        EndIf
+        CBPCPluginScript.StopPhysics(targetActor, bones[index])
+        index += 1
+    EndWhile
+    Return True
+EndFunction
+
+; Waits up to 10 s for FSMP's queued reset. False when it never passed or the operation went stale.
+Bool Function WaitForPlayerReset(String token, Actor targetActor) Global
+    If !QueueResetBarrier(token)
+        Return False
+    EndIf
+    Int barrierWaits = 0
+    While !ResetBarrierPassed(token)
+        If !OperationCurrent(token) || !targetActor.Is3DLoaded() || barrierWaits >= 100
+            Return False
+        EndIf
+        barrierWaits += 1
+        Utility.Wait(0.1)
+    EndWhile
+    Return True
+EndFunction
+
 ; One lease covers preparation, settling and the final owner. Expired tokens
 ; cannot start work or be overtaken while their stack is still running.
-; preparation: 0 ordinary handoff, 1 full player reset, 2 equipment reconnect,
-; 3 SMP-off drift probe only, 6 clean soft rest bake, 7 CBPC release only. Later
-; steps are rejected if the player's 3D unloads. Every reset-barrier wait is
-; bounded: a barrier that never passes ends the stack instead of holding the lease.
+; preparation: 0 ordinary handoff, 1 full player reset, 3 SMP-off drift probe only,
+; 6 clean soft rest bake. Later steps are rejected if the player's 3D unloads.
+; Every reset-barrier wait is bounded: a barrier that never passes ends the stack
+; instead of holding the lease.
 ; The bones are sampled again after an SMP enable. FSMP returns
 ; the state before the call and does not change a bone that is already dynamic,
 ; so a true entry on that second call is proof the bone is dynamic. A false
@@ -37,9 +94,7 @@ Actor Function ResolveOwnershipRequest(String token) Global Native
 ;               is the only certain SMP handoff.
 Int[] Function SetPlayerOwnerV3(String token, Bool useCBPC, Int preparation, Int softBend) Global
     Int[] result = new Int[4]
-    result[0] = 0
     result[1] = -1
-    result[2] = 0
     result[3] = -1
     If !EnterOperation(token)
         Return result
@@ -54,34 +109,7 @@ Int[] Function SetPlayerOwnerV3(String token, Bool useCBPC, Int preparation, Int
         If !useCBPC || !OperationCurrent(token) || !targetActor.Is3DLoaded()
             Return result
         EndIf
-        ; Maintain the existing CBPC owner without restarting it or its pose.
-        ; This is the only passive drift probe in the whole plugin: the sample is
-        ; FSMP's own previous-state read-back for bones SPS already believes are
-        ; kinematic. Any dynamic bone here means SMP resumed ownership unseen.
         result[1] = CountDynamicBones(DynamicHDT.TogglePhysics(targetActor, bones, false))
-        If OperationCurrent(token) && targetActor.Is3DLoaded()
-            result[0] = 1
-        EndIf
-        Return result
-    EndIf
-    Int index = 0
-    Int barrierWaits = 0
-    If preparation == 7
-        ; CBPC release only. CBPC keeps its stop flags in a map keyed
-        ; by actor and node name and clears that whole map on every game load,
-        ; so after a load CBPC simulates the shaft again next to SMP until SPS
-        ; stops it. This stops CBPC on the six bones and touches nothing else:
-        ; no FSMP call, no pose, no reset. A later CBPC owner starts it again.
-        If useCBPC
-            Return result
-        EndIf
-        While index < bones.Length
-            If !OperationCurrent(token) || !targetActor.Is3DLoaded()
-                Return result
-            EndIf
-            CBPCPluginScript.StopPhysics(targetActor, bones[index])
-            index += 1
-        EndWhile
         If OperationCurrent(token) && targetActor.Is3DLoaded()
             result[0] = 1
         EndIf
@@ -99,15 +127,9 @@ Int[] Function SetPlayerOwnerV3(String token, Bool useCBPC, Int preparation, Int
         If useCBPC
             Return result
         EndIf
-        ; Stop CBPC first: CBPC clears its stop flags on every load (its stop
-        ; flags are keyed by actor and node name), so it may be running again.
-        While index < bones.Length
-            If !OperationCurrent(token) || !targetActor.Is3DLoaded()
-                Return result
-            EndIf
-            CBPCPluginScript.StopPhysics(targetActor, bones[index])
-            index += 1
-        EndWhile
+        If !StopPlayerCBPC(token, targetActor, bones)
+            Return result
+        EndIf
         If !OperationCurrent(token) || !targetActor.Is3DLoaded()
             Return result
         EndIf
@@ -123,17 +145,9 @@ Int[] Function SetPlayerOwnerV3(String token, Bool useCBPC, Int preparation, Int
             Return result
         EndIf
         DynamicHDT.ResetPhysics(targetActor, true)
-        If !QueueResetBarrier(token)
+        If !WaitForPlayerReset(token, targetActor)
             Return result
         EndIf
-        barrierWaits = 0
-        While !ResetBarrierPassed(token)
-            If !OperationCurrent(token) || !targetActor.Is3DLoaded() || barrierWaits >= 100
-                Return result
-            EndIf
-            barrierWaits += 1
-            Utility.Wait(0.1)
-        EndWhile
         Utility.Wait(0.4)
         If !OperationCurrent(token) || !targetActor.Is3DLoaded()
             Return result
@@ -163,46 +177,18 @@ Int[] Function SetPlayerOwnerV3(String token, Bool useCBPC, Int preparation, Int
             EndIf
         EndIf
         DynamicHDT.ResetPhysics(targetActor, true)
-        If !QueueResetBarrier(token)
+        If !WaitForPlayerReset(token, targetActor)
             Return result
         EndIf
-        barrierWaits = 0
-        While !ResetBarrierPassed(token)
-            If !OperationCurrent(token) || !targetActor.Is3DLoaded() || barrierWaits >= 100
-                Return result
-            EndIf
-            barrierWaits += 1
-            Utility.Wait(0.1)
-        EndWhile
         Utility.Wait(0.75)
-    ElseIf preparation == 2
-        While index < bones.Length
-            If !OperationCurrent(token) || !targetActor.Is3DLoaded()
-                Return result
-            EndIf
-            CBPCPluginScript.StopPhysics(targetActor, bones[index])
-            index += 1
-        EndWhile
-        If !OperationCurrent(token) || !targetActor.Is3DLoaded()
-            Return result
-        EndIf
-        result[1] = CountDynamicBones(DynamicHDT.TogglePhysics(targetActor, bones, false))
-        Utility.Wait(0.35)
     EndIf
     If !OperationCurrent(token) || !targetActor.Is3DLoaded()
         Return result
     EndIf
-    index = 0
     If useCBPC
-        ; Sampled before the disable so a still-dynamic bone is visible.
-        ; Preparation 2 already took that sample above; the second disable then
-        ; only repeats the call and must not overwrite the sample.
-        If preparation != 2
-            result[1] = CountDynamicBones(DynamicHDT.TogglePhysics(targetActor, bones, false))
-        Else
-            DynamicHDT.TogglePhysics(targetActor, bones, false)
-        EndIf
+        result[1] = CountDynamicBones(DynamicHDT.TogglePhysics(targetActor, bones, false))
         Utility.Wait(0.25)
+        Int index = 0
         While index < bones.Length
             If !OperationCurrent(token) || !targetActor.Is3DLoaded()
                 Return result
@@ -211,13 +197,9 @@ Int[] Function SetPlayerOwnerV3(String token, Bool useCBPC, Int preparation, Int
             index += 1
         EndWhile
     Else
-        While index < bones.Length
-            If !OperationCurrent(token) || !targetActor.Is3DLoaded()
-                Return result
-            EndIf
-            CBPCPluginScript.StopPhysics(targetActor, bones[index])
-            index += 1
-        EndWhile
+        If !StopPlayerCBPC(token, targetActor, bones)
+            Return result
+        EndIf
         Utility.Wait(0.25)
         If !OperationCurrent(token) || !targetActor.Is3DLoaded()
             Return result
@@ -240,8 +222,8 @@ EndFunction
 ; would fight the NPC's own configured pose. ResetPhysics runs only for
 ; preparation 5, which the plugin requests once after a CBPC to SMP handoff.
 ;
-; preparation: 0 ordinary handoff, 1 stop both engines before reattaching,
-; 5 reset only (SMP target; DynamicHDT.ResetPhysics and nothing else).
+; preparation: 0 ordinary handoff, 5 reset only (SMP target;
+; DynamicHDT.ResetPhysics and nothing else).
 ; The caller must already hold the managed-actor lease; this function verifies
 ; the resolved actor on both sides of every engine mutation.
 ;   result[0] = 1 when the operation stayed current through the final step
@@ -251,25 +233,19 @@ EndFunction
 ;               target is CBPC. Equal to result[2] is the only certain sample.
 Int[] Function SetActorOwnerV3(String token, Bool useCBPC, Int preparation) Global
     Int[] result = new Int[4]
-    result[0] = 0
     result[1] = -1
-    result[2] = 0
     result[3] = -1
     If !EnterOperation(token)
         Return result
     EndIf
     Actor targetActor = ResolveOwnershipRequest(token)
-    If targetActor == None || !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token) || !targetActor.Is3DLoaded()
+    If targetActor == None || !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token)
         Return result
     EndIf
     String[] bones = GetPhysicsBones()
     result[2] = bones.Length
     Int index = 0
     If preparation == 5
-        ; Reset only, for the post-handoff soft refresh when SMP already owns the
-        ; NPC's bones. SMP-only: a CBPC target is refused. The final
-        ; TogglePhysics(true) is just the proof sample, since FSMP leaves a bone
-        ; that is already dynamic unchanged.
         If useCBPC
             Return result
         EndIf
@@ -279,42 +255,26 @@ Int[] Function SetActorOwnerV3(String token, Bool useCBPC, Int preparation) Glob
         EndIf
         Int barrierWaits = 0
         While !ResetBarrierPassed(token)
-            If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token) || !targetActor.Is3DLoaded() || barrierWaits >= 100
+            If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token) || barrierWaits >= 100
                 Return result
             EndIf
             barrierWaits += 1
             Utility.Wait(0.1)
         EndWhile
         Utility.Wait(0.75)
-        If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token) || !targetActor.Is3DLoaded()
+        If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token)
             Return result
         EndIf
         result[3] = CountDynamicBones(DynamicHDT.TogglePhysics(targetActor, bones, true))
-        If OwnershipRequestCurrent(token, targetActor) && OperationCurrent(token) && targetActor.Is3DLoaded()
+        If OwnershipRequestCurrent(token, targetActor) && OperationCurrent(token)
             result[0] = 1
         EndIf
         Return result
     EndIf
-    If preparation == 1
-        While index < bones.Length
-            If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token)
-                Return result
-            EndIf
-            CBPCPluginScript.StopPhysics(targetActor, bones[index])
-            index += 1
-        EndWhile
-        If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token) || !targetActor.Is3DLoaded()
-            Return result
-        EndIf
-        DynamicHDT.TogglePhysics(targetActor, bones, false)
-        Utility.Wait(0.25)
-    EndIf
-    If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token) || !targetActor.Is3DLoaded()
+    If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token)
         Return result
     EndIf
-    index = 0
     If useCBPC
-        ; Sampled before the disable so a still-dynamic bone is visible.
         result[1] = CountDynamicBones(DynamicHDT.TogglePhysics(targetActor, bones, false))
         Utility.Wait(0.25)
         While index < bones.Length
@@ -333,16 +293,16 @@ Int[] Function SetActorOwnerV3(String token, Bool useCBPC, Int preparation) Glob
             index += 1
         EndWhile
         Utility.Wait(0.25)
-        If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token) || !targetActor.Is3DLoaded()
+        If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token)
             Return result
         EndIf
         DynamicHDT.TogglePhysics(targetActor, bones, true)
-        If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token) || !targetActor.Is3DLoaded()
+        If !OwnershipRequestCurrent(token, targetActor) || !OperationCurrent(token)
             Return result
         EndIf
         result[3] = CountDynamicBones(DynamicHDT.TogglePhysics(targetActor, bones, true))
     EndIf
-    If OwnershipRequestCurrent(token, targetActor) && OperationCurrent(token) && targetActor.Is3DLoaded()
+    If OwnershipRequestCurrent(token, targetActor) && OperationCurrent(token)
         result[0] = 1
     EndIf
     Return result

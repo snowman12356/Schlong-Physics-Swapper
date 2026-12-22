@@ -106,8 +106,9 @@ function Read-SPSPexContract {
 
 function Get-SPSBridgeContracts {
     @(
-        @{ Name = 'SPS_FSMPBridge'; Version = 12; Prefix = ''; Signatures = @{
+        @{ Name = 'SPS_FSMPBridge'; Version = 13; Prefix = ''; Signatures = @{
             SetPlayerOwnerV3 = 'Int[](String,Bool,Int,Int):1'
+            ReleasePlayerCBPC = 'Int[](String):1'
             SetActorOwnerV3 = 'Int[](String,Bool,Int):1'
             CountDynamicBones = 'Int(Bool[]):1'
             OwnershipRequestCurrent = 'Bool(String,Actor):3'
@@ -115,10 +116,9 @@ function Get-SPSBridgeContracts {
             EnterOperation = 'Bool(String):3'; OperationCurrent = 'Bool(String):3'
             QueueResetBarrier = 'Bool(String):3'; ResetBarrierPassed = 'Bool(String):3'
         }}
-        @{ Name = 'SPS_SexLabBridge'; Version = 9; Prefix = ''; Signatures = @{
+        @{ Name = 'SPS_SexLabBridge'; Version = 10; Prefix = ''; Signatures = @{
             GetPlayerInteractionString = 'String():1'
             GetPlayerThreadID = 'Int():1'; GetPlayerRole = 'Int():1'
-            ResolveIdentityActor = 'Actor(Int):3'
             GetActorSex = 'Int(Actor,Bool):1'; SetActorFuta = 'Int(Int,Bool):1'
             ReadActorSceneState = 'Int(Actor):1'; ReadActorRole = 'Int(Actor):1'
         }}
@@ -126,24 +126,20 @@ function Get-SPSBridgeContracts {
             ResolveIdentityActor = 'Actor(Int):3'
             DescribeActor = 'String(Int,Bool,Bool):1'
         }}
-        @{ Name = 'SPS_PositionBridge'; Version = 7; Prefix = ''; Signatures = @{
+        @{ Name = 'SPS_PositionBridge'; Version = 8; Prefix = ''; Signatures = @{
             GetActorSceneRole = 'Int(String,Bool,Bool):1'
             ReadActorSceneRole = 'Int(Actor,Bool,Bool):1'
             SendPlayerAnimationEvent = 'Bool(String):1'
             ActorRequestCurrent = 'Bool(String,Actor):3'
             ResolveActorRequest = 'Actor(String):3'
-            ApplyActorPosition = 'Bool(String,String,Bool):1'
+            ApplyActorPosition = 'Bool(String,String):1'
             SceneRequestCurrent = 'Bool(String,Actor):3'; ResolveSceneRequest = 'Actor(String):3'
             GetActorSceneState = 'Int(String,Bool,Bool,Bool):1'
             ReadActorSceneState = 'Int(Actor,Bool,Bool,Bool):1'
             ApplyBasicActorPosition = 'Int(String,String,Bool,Bool,Bool):1'
         }}
-        @{ Name = 'SPS_PoseAngle'; Version = 1; Prefix = ''; Signatures = @{
+        @{ Name = 'SPS_PoseAngle'; Version = 2; Prefix = ''; Signatures = @{
             SetActorPoseAngle = 'Bool(Actor,Int,Float):3'
-            ClearActorPoseAngle = 'Bool(Actor):3'
-            RecaptureActorPoseAngle = 'Bool(Actor):3'
-            ReadActorPoseAngle = 'Int(Actor):3'
-            LogActorPoseFrame = 'None(Actor):3'
         }}
         @{ Name = 'SPS_ArousalBridge'; Version = 3; Prefix = ''; Signatures = @{
             GetPlayerArousal = 'Float():1'; GetActorArousal = 'Float(String):1'

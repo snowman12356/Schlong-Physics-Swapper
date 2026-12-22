@@ -24,6 +24,7 @@
 #include "diagnostics/Diagnostics.h"
 #include "diagnostics/SupportReport.h"
 #include "menu/Panel.h"
+#include "controllers/ErectionTimer.h"
 #include "runtime/Compatibility.h"
 #include "runtime/ActorBridgeAdapter.h"
 #include "runtime/ActorIdentity.h"
@@ -63,7 +64,7 @@ namespace Mod {
 namespace fs = std::filesystem;
 
 constexpr auto kName = "Schlong Physics Swapper";
-constexpr auto kVersion = "2.3.0.8";
+constexpr auto kVersion = "2.3.0.9";
 constexpr auto kIni = "Data/SKSE/Plugins/SchlongPhysicsSwapper.ini";
 constexpr auto kLegacyIni = "Data/SKSE/Plugins/UBEPhysicsSwitch.ini";
 constexpr auto kReport = "Data/SKSE/Plugins/SchlongPhysicsSwapper_Diagnostics.txt";
@@ -119,6 +120,9 @@ std::atomic<std::int64_t> playerBonesRefreshDueMs{ 0 };
 // Set by an armour change; the equipment follow-up spends it on one more soft
 // SMP reset after the late genital-node rebuild some outfits cause.
 std::atomic<bool> equipSecondResetPending{ false };
+// One more CBPC re-assert after an outfit change while erect. Only used when a
+// rise or fall is running, because the background SMP-off check pauses for it.
+std::atomic<bool> erectMeshSecondCheck{ false };
 // Last equip or unequip of armour that can cover or replace the genitals.
 // A player NiNode update without one (for example a RaceMenu BodyMorph apply)
 // gets a plain ownership check instead of a full SMP rest rebuild.
@@ -163,16 +167,24 @@ std::atomic<std::int64_t> debugCaptureStartedMs{ 0 };
 std::atomic<std::int64_t> debugCaptureUntilMs{ 0 };
 std::atomic<std::uint64_t> debugCaptureGeneration{ 0 };
 std::atomic<unsigned> externalResetNotices{ 0 };
+// The pending external re-check came from another mod's NotifyPhysicsReset. That
+// mod rebuilt the SMP shaft from its live pose, so a soft shaft needs its resting
+// pose baked again and not only an ownership check.
+std::atomic<bool> externalResetNotified{ false };
 std::atomic<unsigned> ownerRestorations{ 0 };
 std::atomic<bool> fsmpCompatibilityWarningShown{ false };
 std::atomic<bool> playerArousalWriteRequested{ false };
 std::atomic<bool> playerArousalWriteInFlight{ false };
+std::atomic<std::int64_t> playerArousalWriteSentMs{ 0 };
+// The waiting write is the erection timer's reset, not a value the user set.
+std::atomic<bool> playerArousalWriteFromTimer{ false };
 std::atomic<float> requestedPlayerArousal{ 0.0F };
 std::jthread pollThread;
 std::jthread erectionAnimationThread;
 std::jthread debugCaptureThread;
 std::mutex randomLock;
 std::mt19937 randomEngine{ std::random_device{}() };
+SPS::Controllers::ErectionTimer erectionTimer;
 const SPS::PPA::InterfaceV1* ppaAPI{ nullptr };
 SPS::PPA::ListenerHandle ppaListener{ 0 };
 
@@ -182,6 +194,7 @@ void QuerySexLabRole();
 void QueryOStimRole();
 void RefreshDiagnostics();
 std::string GpuSmpHint();
+bool OslArousalWritesReady();
 bool SoftBodyPhysicsCovers();
 bool SmpIgnoresShaftCommands();
 void RefreshPlayerBoneDiagnostics();
@@ -244,7 +257,10 @@ std::int64_t NowMs() {
 }
 
 void ScheduleExternalOwnerRepair(int delayMs, std::string_view reason) {
-    if (!playerContext.physics.known.load()) return;
+    if (!playerContext.physics.known.load()) {
+        externalResetNotified.store(false);
+        return;
+    }
     recoveryController.ScheduleExternalOwnerRepair(NowMs(), delayMs);
     ++externalResetNotices;
     logger::info("Physics owner re-check scheduled after {}", reason);
@@ -792,6 +808,7 @@ SPS::API::Result __cdecl APINotifyPhysicsReset(std::uint32_t actorFormID) {
         if (!settings.enabled) return SPS::API::Result::NotReady;
     }
     if (!playerContext.physics.known.load()) return SPS::API::Result::NotReady;
+    externalResetNotified.store(true);
     ScheduleExternalOwnerRepair(750, "a compatibility API reset notification");
     return SPS::API::Result::Success;
 }
@@ -982,8 +999,10 @@ bool CoreReady(const Diagnostics& d, const Settings& copy) {
 
 std::atomic<std::int64_t> shaftSampleStartMs{0};
 
-// Diagnostic: after an SMP reset, log the local rotation (degrees, XYZ) of the six
-// shaft bones once per poll for 15 s, to show whether the bones move after the reset.
+// Diagnostic: after an SMP reset, log the rotation (degrees, XYZ, relative to the
+// parent bone) of the six shaft bones once per poll for 15 s, to show whether the
+// bones move after the reset. G1-G6 is what is on screen, physics included; `clip`
+// is the animation's own pose. Logs from before 2026-12-21 show only the clip pose.
 // `span` is the world distance from Gen01 to Gen06 (game units). The shaft joints
 // have no linear freedom, so a changing span means the mesh or bone translation
 // changed, while a steady span with changing angles is the shaft swinging.
@@ -1007,9 +1026,18 @@ void SampleShaftAfterReset() {
         if (i == 0) first = node;
         if (i == 5) last = node;
         float x = 0, y = 0, z = 0;
-        node->local.rotate.ToEulerAnglesXYZ(x, y, z);
+        // FSMP moves a bone by writing its world transform only (4.1.1
+        // hdtSkyrimBone.cpp, writeTransform); `local` keeps what the animation
+        // put there. So the visible bend is this bone's world rotation seen from
+        // its parent, and `clip` is the pose underneath it.
+        const auto shown = node->parent ?
+            node->parent->world.rotate.Transpose() * node->world.rotate : node->local.rotate;
+        shown.ToEulerAnglesXYZ(x, y, z);
+        float cx = 0, cy = 0, cz = 0;
+        node->local.rotate.ToEulerAnglesXYZ(cx, cy, cz);
         constexpr float deg = 57.2957795f;
-        line += fmt::format(" G{}=({:.1f},{:.1f},{:.1f}) s={:.2f}", i + 1, x * deg, y * deg, z * deg, node->local.scale);
+        line += fmt::format(" G{}=({:.1f},{:.1f},{:.1f}) clip=({:.1f},{:.1f},{:.1f}) s={:.2f}", i + 1,
+            x * deg, y * deg, z * deg, cx * deg, cy * deg, cz * deg, node->local.scale);
     }
     if (first && last) line += fmt::format(" span={:.2f}", first->world.translate.GetDistance(last->world.translate));
     Record(line);
@@ -1175,11 +1203,27 @@ void QueryArousal(bool force = false) {
 void RequestPlayerOslArousalWrite(float value) {
     if (!SPS::Core::ValidArousalReading(value) || !OslArousedLoaded()) return;
     requestedPlayerArousal.store(value);
+    playerArousalWriteFromTimer.store(false);
     playerArousalWriteRequested.store(true);
 }
 
 void ServicePlayerOslArousalWrite() {
-    if (!playerArousalWriteRequested.load() || playerArousalWriteInFlight.load()) return;
+    if (!playerArousalWriteRequested.load()) return;
+    if (playerArousalWriteFromTimer.load()) {
+        // A reset that could not be sent at once must not land in a scene or after
+        // the option was turned off.
+        Settings copy;
+        { std::scoped_lock lock(settingsLock); copy = settings; }
+        if (!copy.enabled || !copy.realisticTiming || copy.mode != 0 || AnySceneHasPriority(copy) ||
+            ActiveAPIRequest().has_value()) {
+            playerArousalWriteFromTimer.store(false);
+            playerArousalWriteRequested.store(false);
+            return;
+        }
+    }
+    // The bridge drops a reply that comes after its 10 s limit or after the
+    // player's body was replaced. Without this no later write was ever sent.
+    if (playerArousalWriteInFlight.load() && NowMs() - playerArousalWriteSentMs.load() < 12000) return;
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!player) return;
     const float requested = requestedPlayerArousal.load();
@@ -1196,8 +1240,10 @@ void ServicePlayerOslArousalWrite() {
                 if (std::abs(requestedPlayerArousal.load() - requested) < 0.01F)
                     playerArousalWriteRequested.store(false);
                 Record(fmt::format("OSL player arousal set to {:.1f}", *result));
-            }))
+            })) {
+        playerArousalWriteSentMs.store(NowMs());
         playerArousalWriteInFlight.store(true);
+    }
 }
 
 void QuerySexLab() {
@@ -1209,14 +1255,29 @@ bool RandomErectionActive() {
     return until > 0 && NowMs() < until;
 }
 
+float GameTimeScale() {
+    const auto* calendar = RE::Calendar::GetSingleton();
+    return calendar && calendar->timeScale ? calendar->GetTimescale() : 0.0F;
+}
+
+// A new length each time, evenly spread over the range.
+std::int64_t PickRealisticMs(SPS::Controllers::RealisticTiming::Range range) {
+    using namespace SPS::Controllers::RealisticTiming;
+    const float scale = GameTimeScale();
+    std::uniform_int_distribution<std::int64_t> length(RealMs(range.shortest, scale), RealMs(range.longest, scale));
+    std::scoped_lock lock(randomLock);
+    return length(randomEngine);
+}
+
 void StartRefractoryPeriod(const Settings& copy, std::int64_t now = 0) {
     if (!copy.spontaneousRefractory) {
         playerContext.spontaneous.refractoryUntilMs.store(0);
         return;
     }
     if (now == 0) now = NowMs();
-    playerContext.spontaneous.refractoryUntilMs.store(now +
-        static_cast<std::int64_t>(std::clamp(copy.refractoryMinutes, 1, 60)) * 60000);
+    playerContext.spontaneous.refractoryUntilMs.store(now + (copy.realisticTiming ?
+        SPS::Controllers::RealisticTiming::RealMs(SPS::Controllers::RealisticTiming::kRest, GameTimeScale()) :
+        static_cast<std::int64_t>(std::clamp(copy.refractoryMinutes, 1, 60)) * 60000));
 }
 
 bool RandomErectionActivityBlocked() {
@@ -1310,8 +1371,10 @@ void UpdateRandomErection(const Settings& copy) {
         playerContext.spontaneous.morningDueMs.store(0);
         if (playerContext.physics.known.load() && !playerContext.physics.usingCBPC.load()) {
             playerContext.spontaneous.morningActive.store(true);
-            playerContext.spontaneous.randomUntilMs.store(now +
-                static_cast<std::int64_t>(copy.morningErectionDurationSeconds) * 1000);
+            const auto lengthMs = copy.realisticTiming ? PickRealisticMs(SPS::Controllers::RealisticTiming::kMorning) :
+                static_cast<std::int64_t>(copy.morningErectionDurationSeconds) * 1000;
+            playerContext.spontaneous.randomLengthMs.store(lengthMs);
+            playerContext.spontaneous.randomUntilMs.store(now + lengthMs);
             Record("A morning erection started after resting");
             return;
         }
@@ -1334,9 +1397,51 @@ void UpdateRandomErection(const Settings& copy) {
 
     playerContext.spontaneous.randomNextMs.store(0);
     playerContext.spontaneous.randomManualTest.store(false);
-    playerContext.spontaneous.randomUntilMs.store(now +
-        static_cast<std::int64_t>(std::clamp(copy.randomErectionDurationSeconds, 5, 600)) * 1000);
+    const auto lengthMs = copy.realisticTiming ? PickRealisticMs(SPS::Controllers::RealisticTiming::kErection) :
+        static_cast<std::int64_t>(std::clamp(copy.randomErectionDurationSeconds, 5, 600)) * 1000;
+    playerContext.spontaneous.randomLengthMs.store(lengthMs);
+    playerContext.spontaneous.randomUntilMs.store(now + lengthMs);
     Record("A random erection started");
+}
+
+// Realistic timing: arousal at 100 starts the erection's timer, and arousal goes
+// back to 0 when it runs out. Going soft earlier (arousal dropped) or a scene
+// ends the timer without touching arousal.
+void UpdateErectionTimer(const Settings& copy) {
+    using Timer = SPS::Controllers::ErectionTimer;
+    namespace Timing = SPS::Controllers::RealisticTiming;
+    Timer::Inputs in;
+    in.now = NowMs();
+    in.enabled = copy.realisticTiming;
+    in.blocked = copy.mode != 0 || AnySceneHasPriority(copy) || ActiveAPIRequest().has_value();
+    in.arousal = arousalController.Reading();
+    in.risePoint = SPS::Core::ErectionPoint(copy);
+    in.softPoint = in.risePoint - copy.hysteresis;
+    const auto lengthMs = in.enabled && erectionTimer.Read().untilMs == 0 ? PickRealisticMs(Timing::kErection) : 0;
+    switch (erectionTimer.Update(in, lengthMs, Timing::RealMs(Timing::kRest, GameTimeScale()))) {
+    case Timer::Event::started:
+        Record(fmt::format("Arousal reached its maximum; this erection lasts {:.0f} seconds", lengthMs / 1000.0));
+        break;
+    case Timer::Event::finished:
+        // A random erection must not carry on past the end of this one.
+        playerContext.spontaneous.randomUntilMs.store(0);
+        playerContext.spontaneous.morningActive.store(false);
+        StartRefractoryPeriod(copy, in.now);
+        if (OslArousalWritesReady()) {
+            RequestPlayerOslArousalWrite(0.0F);
+            playerArousalWriteFromTimer.store(true);
+            ServicePlayerOslArousalWrite();
+            Record("The erection ran its full time; arousal goes back to 0");
+        } else {
+            Record("The erection ran its full time; going soft (SPS cannot change this arousal mod's value)");
+        }
+        break;
+    case Timer::Event::cancelled:
+        logger::info("Erection timer stopped early");
+        break;
+    case Timer::Event::none:
+        break;
+    }
 }
 
 int DesiredBend(const Settings& copy) {
@@ -1483,9 +1588,20 @@ void StartBendAnimation(int startBend, int targetBend, int durationMs, bool rela
 
     const bool softAngleSupported = SoftAngleControlAvailable(copy.bendMethod);
     erectionAnimationThread = std::jthread([generation, startBend, targetBend, durationMs, useGraphEvents, tngBackend, relaxing, softAngleSupported](std::stop_token token) {
+        auto lastLoopMs = NowMs();
         while (!token.stop_requested() && playerContext.position.animating.load() &&
             generation == playerContext.position.animationGeneration.load()) {
             if (SPS::Runtime::ExecutionPaused()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                continue;
+            }
+            // A handoff (an outfit change during the ramp) holds the angle. Hold
+            // the ramp's clock with it, or the next step jumps ahead.
+            const auto loopMs = NowMs();
+            const auto sinceLastLoop = std::max<std::int64_t>(0, loopMs - lastLoopMs);
+            lastLoopMs = loopMs;
+            if (ownershipController.Read().pending) {
+                playerContext.position.animationStartMs.fetch_add(sinceLastLoop);
                 std::this_thread::sleep_for(std::chrono::milliseconds(50));
                 continue;
             }
@@ -1798,10 +1914,23 @@ void RunLoadSMPReset() {
         return;
     }
 
-    if (!playerContext.physics.known.load() || !QueueOwnershipHandoff(
-            playerContext.physics.usingCBPC.load(), SPS::Controllers::OwnershipPurpose::resetLoad)) {
+    const bool cbpc = playerContext.physics.usingCBPC.load();
+    // Let a running rise or fall finish first; the reset would restart it.
+    if (cbpc && (playerContext.position.animating.load() || playerContext.position.relaxing.load())) {
         playerContext.recovery.loadSmpResetDueMs.store(NowMs() + 1000);
         return;
+    }
+    const int held = playerContext.position.appliedBend.load();
+    if (!playerContext.physics.known.load() || !QueueOwnershipHandoff(
+            cbpc, SPS::Controllers::OwnershipPurpose::resetLoad)) {
+        playerContext.recovery.loadSmpResetDueMs.store(NowMs() + 1000);
+        return;
+    }
+    if (cbpc && held >= 0) {
+        // The completion forgets the angle; without this the shaft dropped to
+        // the lowest stage and rose a second time after loading.
+        heldBendBeforeReconnect.store(held);
+        heldBendUntilMs.store(NowMs() + kHeldBendWindowMs);
     }
     Record("Player SMP reset and ownership restoration queued after loading");
 }
@@ -1891,6 +2020,12 @@ void ClearSoftRecovery() { softRecovery.Clear(); }
 bool SoftBodyPhysicsCovers() { return softRecovery.SmpSilent() && SoftBodyPhysicsLoaded(); }
 bool SmpIgnoresShaftCommands() { return softRecovery.SmpSilent(); }
 
+// FSMP answers "not dynamic" for a bone no worn mesh uses. When an outfit takes
+// the shaft mesh away, 0/6 is therefore the correct answer and not a failure.
+bool NoShaftMeshWorn() {
+    return SPS::Runtime::ReadShaftMesh(RE::PlayerCharacter::GetSingleton()) == SPS::Runtime::ShaftMesh::Absent;
+}
+
 void TrackSmpSamples(const SPS::Controllers::OwnershipCompletion& completion) {
     using Change = SPS::Controllers::SoftRecoveryCoordinator::SampleChange;
     using Purpose = SPS::Controllers::OwnershipPurpose;
@@ -1957,6 +2092,16 @@ void RunSoftRecoveryCoordinator(const Settings& copy) {
     in.animating = playerContext.position.animating.load();
     in.papyrusReady = PapyrusReadyForDispatch();
     in.skipRebuilds = SoftBodyPhysicsCovers();
+    // The mesh is only looked up after a rebuild already found it missing. It can
+    // also have been a body that was still loading, so its return is watched for
+    // here and does not depend on an equip or node event.
+    if (softRecovery.ShaftMissing() && in.enabled && in.ownerKnown && !in.ownerCBPC) {
+        const auto mesh = SPS::Runtime::ReadShaftMesh(RE::PlayerCharacter::GetSingleton());
+        if (mesh == SPS::Runtime::ShaftMesh::Present && softRecovery.OnShaftSeen())
+            RequestSoftRecovery("the shaft mesh returning", true);
+        else if (mesh == SPS::Runtime::ShaftMesh::Absent)
+            in.skipRebuilds = true;
+    }
     const auto plan = softRecovery.Evaluate(in);
     if (plan.logLongWait && plan.waitingFor)
         Record(fmt::format("SPS-019: Soft physics recovery has waited over a minute for {}; use Repair physics if the shaft looks wrong", plan.waitingFor), true);
@@ -2095,7 +2240,7 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
             playerContext.physics.cbpcConnected.store(false);
             Record("CBPC released on the shaft after loading (CBPC forgets its stop flags on every load)");
         } else {
-            logger::warn("CBPC release after loading did not complete; it is retried while the first decision waits");
+            logger::warn("CBPC release after loading did not complete; the first physics handoff follows");
         }
         return;
     }
@@ -2156,11 +2301,6 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
         case SPS::Controllers::OwnershipPurpose::resetMesh:
             Record("SPS-010: Physics preparation did not complete; current ownership will be recovered", true);
             break;
-        case SPS::Controllers::OwnershipPurpose::reconnectMesh:
-            if (now < playerContext.recovery.nodeCbpcReacquireUntilMs.load())
-                playerContext.recovery.nodeCbpcReacquireDueMs.store(now + 1000);
-            Record("SPS-010: Equipment reconnection did not complete; current ownership will be recovered", true);
-            break;
         case SPS::Controllers::OwnershipPurpose::restore:
             if (now < playerContext.recovery.externalOwnerRepairUntilMs.load())
                 playerContext.recovery.externalOwnerRepairDueMs.store(now + 1000);
@@ -2171,13 +2311,26 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
     }
 
     ClearResolvedOwnerError();
-    TrackSmpSamples(completion);
-    ReportSmpHandoffProof(completion);
-    FollowUpSmpProof(completion);
     using Purpose = SPS::Controllers::OwnershipPurpose;
+    // The sample SMP should have answered: before its switch-off when going erect,
+    // after the handoff when going soft.
+    const int smpSample = completion.targetCBPC ? completion.dynamicBonesBefore : completion.dynamicBonesAfter;
+    const bool emptyWithoutMesh = completion.boneCount > 0 && smpSample == 0 && NoShaftMeshWorn();
+    const bool noShaftMesh = emptyWithoutMesh && !completion.targetCBPC;
+    if (emptyWithoutMesh) {
+        // Nothing to prove, retry or report: SMP has no shaft to move.
+        if (noShaftMesh) logger::info("No shaft mesh is worn; 0/{} dynamic bones is expected", completion.boneCount);
+    } else {
+        TrackSmpSamples(completion);
+        ReportSmpHandoffProof(completion);
+        FollowUpSmpProof(completion);
+        if (!completion.targetCBPC && completion.dynamicBonesAfter > 0 && softRecovery.OnShaftSeen() &&
+            completion.purpose != Purpose::bakeSoft && !completion.leftCBPC)  // a fall rebuilds anyway
+            RequestSoftRecovery("the shaft mesh returning", true);
+    }
     if (completion.purpose == Purpose::resetLoad || completion.purpose == Purpose::resetSoft ||
         completion.purpose == Purpose::resetAngle || completion.purpose == Purpose::resetMesh ||
-        completion.purpose == Purpose::reconnectMesh || completion.purpose == Purpose::bakeSoft) {
+        completion.purpose == Purpose::bakeSoft) {
         ClearResolvedRefreshError();
         playerContext.recovery.ignoreNodeEventsUntilMs.store(now + 2000);
         // A post-fall soft reset follows a resting pose that was already sent and
@@ -2216,10 +2369,6 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
         }
         if (completion.purpose == Purpose::resetSoft)
             playerContext.recovery.softHandoffResetUntilMs.store(0);
-        if (completion.purpose == Purpose::reconnectMesh) {
-            playerContext.recovery.nodeCbpcReacquireDueMs.store(0);
-            playerContext.recovery.nodeCbpcReacquireUntilMs.store(0);
-        }
         if (completion.targetCBPC) {
             Settings copy;
             { std::scoped_lock lock(settingsLock); copy = settings; }
@@ -2229,12 +2378,17 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
             }
         } else if (!restingPoseAlreadyApplied && !bakedPoseFinal) {
             bool skipFlaccid = false;
-            if (baked && (bakeClean || SoftBodyPhysicsCovers())) {
+            if (baked && (bakeClean || noShaftMesh || SoftBodyPhysicsCovers())) {
                 std::scoped_lock lock(settingsLock);
                 skipFlaccid = settings.probeSkipPostBakeFlaccid;
             }
             if (skipFlaccid) logger::info("Probe: post-bake SOSFlaccid resting clip not sent");
             else QueueSoftBendAfterCompletion();
+        }
+        if (baked && noShaftMesh) {
+            if (softRecovery.OnShaftMissing())
+                Record("The current outfit has no shaft mesh, so SMP has nothing to move; SPS skips further resets until it is back");
+            return;
         }
         if (baked && !bakeClean && SoftBodyPhysicsCovers()) {
             Record("Soft pose set; the shaft is left to Soft Body Physics while SMP does not answer");
@@ -2269,6 +2423,8 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
     }
     if (completion.purpose == SPS::Controllers::OwnershipPurpose::restore) {
         playerContext.recovery.externalOwnerRepairUntilMs.store(0);
+        if (playerContext.recovery.nodeCbpcReacquireDueMs.load() == 0)
+            playerContext.recovery.nodeCbpcReacquireUntilMs.store(0);
         playerContext.recovery.lastOwnerRestorationMs.store(now);
         playerContext.recovery.ignoreNodeEventsUntilMs.store(now + 2000);
         ++ownerRestorations;
@@ -2296,7 +2452,9 @@ void HandleOwnershipCompletion(const SPS::Controllers::OwnershipCompletion& comp
     playerContext.recovery.ignoreNodeEventsUntilMs.store(now + 4000);
     ResetPositionRecovery();
     playerContext.position.appliedBend.store(-1);
-    const bool realSoftHandoff = !cbpc && previousState == SPS::API::PhysicsState::CBPC;
+    // Not previousState: a fall that timed out or was superseded once leaves the
+    // owner unknown, and its retry used to skip the rest rebuild.
+    const bool realSoftHandoff = completion.leftCBPC;
     if (realSoftHandoff) {
         playerContext.recovery.softConfirmationDueMs.store(0);
         // The resting clip (SOSFlaccid) is sent when this handoff completes. Reset
@@ -2386,7 +2544,11 @@ bool QueueOwnershipHandoff(
     auto* player = RE::PlayerCharacter::GetSingleton();
     if (!player) return false;
 
-    if (!PapyrusReadyForDispatch() || !SPS::Runtime::OrderedFsmpBridgeAvailable()) return false;
+    // The CBPC release after a load does not wait for the version answer; see
+    // ReleasePlayerCbpc.
+    const bool releaseOnly = purpose == SPS::Controllers::OwnershipPurpose::releaseCBPC;
+    if (!PapyrusReadyForDispatch() ||
+        (!releaseOnly && !SPS::Runtime::OrderedFsmpBridgeAvailable())) return false;
     // A timed-out/cancelled stack can still be retiring. Waiting for its lease
     // is not another failed physics attempt, and must not inflate SPS-010.
     if (!ownershipController.Read().pending && SPS::Runtime::PhysicsOperationBusy()) return false;
@@ -2404,9 +2566,7 @@ bool QueueOwnershipHandoff(
     const bool reset = purpose == Purpose::resetLoad ||
         purpose == Purpose::resetAngle || purpose == Purpose::resetMesh;
     const int preparation = purpose == Purpose::maintainCBPC ? 3 :
-        purpose == Purpose::releaseCBPC ? 7 :
-        (purpose == Purpose::bakeSoft ? 6 :
-            (reset ? 1 : (purpose == Purpose::reconnectMesh ? 2 : 0)));
+        (purpose == Purpose::bakeSoft ? 6 : (reset ? 1 : 0));
     // softBend >= 0 makes SPS_FSMPBridge send SOSFlaccid before its reset.
     // That clip is not the lowest pose, so it is no longer requested on the
     // graph path: the soft stage (SOSBend-9 or FlaccidBend) is sent natively by
@@ -2425,22 +2585,26 @@ bool QueueOwnershipHandoff(
             SoftAngleControlAvailable(settings.bendMethod))
             softBend = settings.flaccidAngleControl ? settings.flaccidBend : 0;
     }
-    const auto dispatched = SPS::Runtime::SetPlayerPhysicsOwner(
-        static_cast<RE::Actor*>(player), cbpc, preparation, softBend,
-        FsmpActorApiAvailable(), papyrusDispatchAllowedAfterMs.load(), NowMs(),
-        [generation = begin.generation](SPS::Runtime::OwnershipReadback readback) {
-            if (auto* tasks = SKSE::GetTaskInterface()) {
-                tasks->AddTask([generation, readback] {
-                    SPS::Controllers::OwnershipEvidence evidence;
-                    evidence.success = readback.acknowledged;
-                    evidence.dynamicBonesBefore = readback.dynamicBonesBefore;
-                    evidence.boneCount = readback.boneCount;
-                    evidence.dynamicBonesAfter = readback.dynamicBonesAfter;
-                    HandleOwnershipCompletion(
-                        ownershipController.Complete(generation, evidence, NowMs()));
-                });
-            }
-        });
+    auto completed = [generation = begin.generation](SPS::Runtime::OwnershipReadback readback) {
+        if (auto* tasks = SKSE::GetTaskInterface()) {
+            tasks->AddTask([generation, readback] {
+                SPS::Controllers::OwnershipEvidence evidence;
+                evidence.success = readback.acknowledged;
+                evidence.dynamicBonesBefore = readback.dynamicBonesBefore;
+                evidence.boneCount = readback.boneCount;
+                evidence.dynamicBonesAfter = readback.dynamicBonesAfter;
+                HandleOwnershipCompletion(
+                    ownershipController.Complete(generation, evidence, NowMs()));
+            });
+        }
+    };
+    const auto dispatched = releaseOnly ?
+        SPS::Runtime::ReleasePlayerCbpc(
+            papyrusDispatchAllowedAfterMs.load(), NowMs(), std::move(completed)) :
+        SPS::Runtime::SetPlayerPhysicsOwner(
+            static_cast<RE::Actor*>(player), cbpc, preparation, softBend,
+            FsmpActorApiAvailable(), papyrusDispatchAllowedAfterMs.load(), NowMs(),
+            std::move(completed));
     if (dispatched != SPS::Runtime::OwnershipDispatchResult::queued) {
         FinishOwnershipHandoff(begin.generation, false);
         return false;
@@ -2543,7 +2707,8 @@ bool NormalSettingsWantCBPC(const Settings& copy) {
         arousalController.Valid(),
         playerContext.physics.known.load(),
         playerContext.physics.usingCBPC.load(),
-        RandomErectionActive()
+        RandomErectionActive(),
+        copy.realisticTiming && erectionTimer.Spent(NowMs())
     };
     return SPS::Core::NormalSettingsWantCBPC(copy, state);
 }
@@ -2698,21 +2863,24 @@ void Tick() {
     ServicePlayerOslArousalWrite();
 
     ProcessPendingQuickAction();
-    // A queued stack that never entered is retired after 5 s (it cannot enter
-    // once cancelled). A running stack is left to finish up to the hard limit:
+    // A queued stack that never entered is retired after 5 s, or 15 s for the
+    // first work after a load (it cannot enter once cancelled). A running stack is left to finish up to the hard limit:
     // cancelling it between engine calls could leave the shaft kinematic or
     // with neither engine attached, and observed transactions took 4-6 s.
     // A stack can still enter between the Executing() read and the cancel
     // below (the guards now run on the script thread). That stack then fails
     // its next OperationCurrent check, before its first engine call, so the
     // window costs a retry, never a half-done handoff.
+    const bool ownerStartup = !playerContext.physics.known.load() &&
+        now < playerContext.recovery.startupReconcileUntilMs.load();
     const auto expired = ownershipController.Expire(now,
         SPS::Runtime::PhysicsOperationExecuting() ? SPS::Runtime::kOwnershipRunningTimeoutMs :
-            SPS::Runtime::kOwnershipQueuedTimeoutMs);
+            SPS::Controllers::QueuedWaitLimitMs(ownerStartup, ownershipController.Read().pendingSuperseded));
     if (expired.matched) SPS::Runtime::CancelPhysicsOperation();
     HandleOwnershipCompletion(expired);
     if (!copy.enabled) {
         ClearSoftRecovery();
+        erectionTimer.Reset();
         const auto ownership = ownershipController.Read();
         if (ownership.pending) {
             SetOwner(false, true);
@@ -2739,6 +2907,7 @@ void Tick() {
     if (copy.ostimOverride && (copy.ostimRoleSwitching || apiRoleWanted) && sceneController.State().ostim.active.load()) QueryOStimRole();
     NotifyAPISceneChangeIfNeeded();
     UpdateRandomErection(copy);
+    UpdateErectionTimer(copy);
     bool forceStartupDecision = false;
     auto startupDue = playerContext.recovery.startupReconcileDueMs.load();
     const bool arousalProviderPresent =
@@ -2777,16 +2946,26 @@ void Tick() {
     // return. Leave the current mesh alone until a provider replies or the
     // bounded startup window expires.
     // CBPC clears its per-node stop flags on every game load (CBPC 1.7.3
-    // main.cpp PostLoadGame), so while the first decision waits for arousal
-    // CBPC drives the shaft next to the SMP that FSMP rebuilt. Release CBPC
-    // once with a CBPC-only stop; the decision then picks the owner as before.
-    if (waitingForInitialArousal && softRecovery.CbpcReleaseWanted() && !ownershipController.Read().pending &&
-        FsmpActorApiAvailable() && PapyrusReadyForDispatch() &&
-        QueueOwnershipHandoff(false, SPS::Controllers::OwnershipPurpose::releaseCBPC)) {
+    // main.cpp PostLoadGame), so until the first handoff CBPC drives the shaft
+    // next to the SMP that FSMP rebuilt. That handoff has to wait for the bridge
+    // version answer and then for its own turn, which took 13 s in a heavy load
+    // order (log of 2026-12-20), also when arousal was known at once. Release
+    // CBPC with a CBPC-only stop sent alongside the version query; the decision
+    // then picks the owner as before.
+    if (startupDue > 0 && !playerContext.physics.known.load() &&
+        softRecovery.CbpcReleaseWanted(waitingForInitialArousal) && !ownershipController.Read().pending &&
+        FsmpActorApiAvailable() && PapyrusReadyForDispatch()) {
+        // Counted before the dispatch, so one that is refused cannot repeat every tick.
         softRecovery.OnCbpcReleaseQueued();
+        (void)QueueOwnershipHandoff(false, SPS::Controllers::OwnershipPurpose::releaseCBPC);
     }
 
-    if (!waitingForInitialArousal)
+    // The first handoff needs the slot the release holds. Deciding now could only
+    // cancel the release halfway, without starting any sooner.
+    const auto startupWork = ownershipController.Read();
+    const bool releasingCbpc = startupWork.pending &&
+        startupWork.pendingPurpose == SPS::Controllers::OwnershipPurpose::releaseCBPC;
+    if (!waitingForInitialArousal && !releasingCbpc)
         Evaluate(forceStartupDecision);
     CaptureState("poll");
     SampleShaftAfterReset();
@@ -2830,14 +3009,24 @@ void Tick() {
 
     if (recoveryController.ClaimExternalOwnerRepair(now)) {
         if (playerContext.physics.known.load() && !playerContext.physics.usingCBPC.load()) {
+            // The check may run during a scene; the rebuild waits for its end.
             RequestSoftRecovery("an external physics reset", false);
+            if (externalResetNotified.exchange(false)) {
+                if (softRecovery.AllowExternalRebuild(now))
+                    RequestSoftRecovery("an external physics reset", true);
+                else
+                    logger::info("External physics resets keep arriving; checking the owner only");
+            }
             playerContext.recovery.externalOwnerRepairUntilMs.store(0);
         } else if (ConfirmCurrentPhysicsOwner("an external physics reset")) {
             // Keep the original retry budget until the completion callback.
+            // Going soft later rebuilds the rest anyway.
+            externalResetNotified.store(false);
         } else if (now < playerContext.recovery.externalOwnerRepairUntilMs.load()) {
             playerContext.recovery.externalOwnerRepairDueMs.store(now + 1000);
         } else {
             playerContext.recovery.externalOwnerRepairUntilMs.store(0);
+            externalResetNotified.store(false);
             Record("SPS-010: Physics ownership could not be restored after an external reset", true);
         }
     }
@@ -2868,8 +3057,17 @@ void Tick() {
     if (recoveryController.ClaimNodeCbpcReacquire(
             now, playerContext.physics.usingCBPC.load())) {
         if (playerContext.physics.known.load() && QueueOwnershipHandoff(
-                true, SPS::Controllers::OwnershipPurpose::reconnectMesh)) {
-            // The callback clears the budget only after reconnection executes.
+                true, SPS::Controllers::OwnershipPurpose::restore)) {
+            // This handoff is also the post-switch confirmation, if one was due.
+            playerContext.recovery.cbpcConfirmationDueMs.store(0);
+            // The rebuilt mesh may have lost the angle. Send it once, after this
+            // handoff and a possible late second rebuild.
+            playerContext.recovery.erectMeshReplayDueMs.store(now + 2000);
+            if (erectMeshSecondCheck.exchange(false) &&
+                (playerContext.position.animating.load() || playerContext.position.relaxing.load())) {
+                playerContext.recovery.nodeCbpcReacquireDueMs.store(now + 1500);
+                playerContext.recovery.nodeCbpcReacquireUntilMs.store(now + 11500);
+            }
         } else if (now < playerContext.recovery.nodeCbpcReacquireUntilMs.load()) {
             playerContext.recovery.nodeCbpcReacquireDueMs.store(now + 1000);
         } else {
@@ -3004,26 +3202,27 @@ void Tick() {
                 // The player-only reset restores the owner and angle after FSMP
                 // finishes rebuilding the newly equipped schlong mesh.
             } else if (playerContext.physics.known.load() && playerContext.physics.usingCBPC.load()) {
-                // CBPC can remain attached to the old genital nodes when armour or
-                // the equipped schlong replaces the player mesh. Stop the stale
-                // bindings first, then reacquire the newly-created bones on a later
-                // tick. A direct equipment listener also reaches this path when a
-                // mod does not emit an SKSE NiNode update event.
-                CancelErectionAnimation();
-                ResetPositionRecovery();
+                // FSMP rebuilds the new mesh with dynamic bones under CBPC, so SMP
+                // has to be switched off again. CBPC itself needs no reconnect: it
+                // looks its bones up by name every frame, and StopPhysics only
+                // skips updates (CBPC 1.7.3 SimObj::update, Thing::update). The old
+                // release-and-reacquire left the shaft without either engine for
+                // over half a second and replayed the angle twice. A running rise
+                // or fall simply continues; its steps wait for the handoff.
+                equipSecondResetPending.store(false);
+                erectMeshSecondCheck.store(true);
                 if (const int held = playerContext.position.appliedBend.load(); held >= 0) {
                     heldBendBeforeReconnect.store(held);
                     heldBendUntilMs.store(now + kHeldBendWindowMs);
                 }
-                playerContext.position.appliedBend.store(-1);
-                playerContext.position.settleDueMs.store(0);
-                playerContext.position.confirmationDueMs.store(0);
-                playerContext.recovery.cbpcConfirmationDueMs.store(0);
-                playerContext.recovery.nodeCbpcReacquireDueMs.store(now + 250);
+                playerContext.recovery.nodeCbpcReacquireDueMs.store(now);
                 playerContext.recovery.nodeCbpcReacquireUntilMs.store(now + 10000);
-                Record("Player mesh changed; guarded erect-physics reconnect queued");
+                Record("Player mesh changed; re-asserting CBPC on the shaft");
             }
-            recoveryController.ScheduleNodeRefreshFollowup(now);
+            // Erect needs no follow-up: the background SMP-off check catches a
+            // late second rebuild, and erectMeshSecondCheck does during a ramp.
+            if (!(playerContext.physics.known.load() && playerContext.physics.usingCBPC.load()))
+                recoveryController.ScheduleNodeRefreshFollowup(now);
         }
     }
 
@@ -3057,7 +3256,12 @@ void Tick() {
         // Armour and schlong changes can replace the live skeleton after both
         // the CBPC handoff and the first bend request have already succeeded.
         // Replay the saved angle once after the replacement mesh is stable.
-        if (ownershipController.Read().pending) {
+        // Wait for a running rise: cancelling it here made the angle jump to its
+        // end, seen from the code for a load that starts erect. A fall no longer
+        // wants the erect angle, so it drops the replay.
+        if (playerContext.position.relaxing.load() || !targetStillWantsCBPC) {
+            logger::debug("Erect angle replay dropped; the shaft is going soft");
+        } else if (ownershipController.Read().pending || playerContext.position.animating.load()) {
             playerContext.recovery.erectMeshReplayDueMs.store(now + 500);
         } else if (playerContext.physics.known.load() && playerContext.physics.usingCBPC.load() && copy.positionControl) {
             CancelErectionAnimation();
@@ -3246,13 +3450,14 @@ void UseRecommendedSettings(Settings& value) {
     value.gradualErection = true;
     value.arousalBasedErection = false;
     value.erectionStartArousal = 20.0F;
-    value.erectionDurationMs = 3000;
-    value.softeningDurationMs = 5000;
+    value.erectionDurationMs = 8000;
+    value.softeningDurationMs = 8000;
     value.randomErections = false;
     value.randomErectionMinMinutes = 15;
     value.randomErectionMaxMinutes = 45;
     value.randomErectionDurationSeconds = 60;
     value.randomErectionSafeMoments = true;
+    value.realisticTiming = false;
     value.spontaneousRefractory = true;
     value.refractoryMinutes = 5;
     value.morningErections = false;
@@ -3285,6 +3490,7 @@ void SaveSettingsAndApply(const Settings& copy, const Settings& previous) {
         copy.randomErectionMaxMinutes != previous.randomErectionMaxMinutes ||
         copy.randomErectionDurationSeconds != previous.randomErectionDurationSeconds ||
         copy.randomErectionSafeMoments != previous.randomErectionSafeMoments ||
+        copy.realisticTiming != previous.realisticTiming ||
         copy.spontaneousRefractory != previous.spontaneousRefractory ||
         copy.refractoryMinutes != previous.refractoryMinutes ||
         copy.morningErections != previous.morningErections ||
@@ -3360,7 +3566,7 @@ std::string BuildReport() {
     for (const auto& [code, suggestion] : SuggestedFixes(d))
         fixes += fmt::format("{}: {}\n", code, suggestion);
     if (OslArousedLoaded())
-        fixes += "Compatibility: With OSL Aroused 2.9.3+, turn off Enable SOS so it does not fight SPS for the player's angle. OSL 2.9.0 through 2.9.2 may use the legacy SPS FOMOD option instead.\n";
+        fixes += "Compatibility: With OSL Aroused 2.9.2+, turn off Enable SOS so it does not fight SPS for the player's angle. OSL 2.9.0 may use the legacy SPS FOMOD option instead.\n";
     else if (SloArousedLoaded())
         fixes += "Compatibility: Turn off Use SOS in SLO Aroused NG so it does not fight SPS for the player's angle.\n";
     else if (d.classicArousedPluginLoaded)
@@ -3802,6 +4008,22 @@ void __stdcall RenderErection() {
         ImGuiMCP::TextColored(Menu::kMuted, "Available while erect.");
     }
 
+    SectionHeading("REALISTIC TIMING");
+    if (Menu::BeginRows("##sps-erection-realistic")) {
+        Menu::Row("Realistic timing", "Erections last 5 to 30 game minutes, a different length each time. "
+            "When arousal reaches 100 the timer starts, and when it ends arousal goes back to 0.");
+        changed |= ImGuiMCP::Checkbox("##sps-realistic", &copy.realisticTiming);
+        Menu::EndRows();
+    }
+    if (copy.realisticTiming) {
+        const float scale = GameTimeScale();
+        Menu::Note(fmt::format("At your game's time speed: {:.0f} to {:.0f} real seconds.",
+            SPS::Controllers::RealisticTiming::RealMs(SPS::Controllers::RealisticTiming::kErection.shortest, scale) / 1000.0,
+            SPS::Controllers::RealisticTiming::RealMs(SPS::Controllers::RealisticTiming::kErection.longest, scale) / 1000.0));
+        if (!OslArousalWritesReady())
+            Menu::Note("Your arousal mod's value cannot be changed by SPS. The shaft still goes soft and rests, but arousal stays as it is.");
+    }
+
     SectionHeading("RANDOM ERECTIONS");
     if (Menu::BeginRows("##sps-erection-random")) {
         Menu::Row("Allow random erections", "Now and then the player becomes erect for a while, whatever the arousal.");
@@ -3811,8 +4033,10 @@ void __stdcall RenderErection() {
         changed |= ImGuiMCP::SliderInt("##sps-random-min", &copy.randomErectionMinMinutes, 1, 120, "%d min");
         Menu::Row("Longest gap");
         changed |= ImGuiMCP::SliderInt("##sps-random-max", &copy.randomErectionMaxMinutes, 1, 240, "%d min");
-        Menu::Row("Lasts");
+        ImGuiMCP::BeginDisabled(copy.realisticTiming);
+        Menu::Row("Lasts", copy.realisticTiming ? "Realistic timing picks the length." : "How long a random erection lasts.");
         changed |= ImGuiMCP::SliderInt("##sps-random-duration", &copy.randomErectionDurationSeconds, 5, 600, "%d s");
+        ImGuiMCP::EndDisabled();
         ImGuiMCP::EndDisabled();
         Menu::EndRows();
     }
@@ -4330,7 +4554,7 @@ void __stdcall RenderHelp() {
         if (auto* tasks = SKSE::GetTaskInterface()) tasks->AddTask(RefreshDiagnostics);
     Menu::EndCard();
     if (OslArousedLoaded())
-        Menu::Warn("OSL Aroused 2.9.3+: turn off Enable SOS so OSL does not fight SPS for the player's angle.");
+        Menu::Warn("OSL Aroused 2.9.2+: turn off Enable SOS so OSL does not fight SPS for the player's angle.");
     else if (SloArousedLoaded())
         Menu::Warn("SLO Aroused NG: turn off Use SOS so SLO does not fight SPS for the player's angle.");
     else if (d.classicArousedPluginLoaded)
@@ -4572,8 +4796,10 @@ SPS::Menu::Snapshot TakeMenuSnapshot() {
     }
     live.recordingUntilMs = debugCaptureUntilMs.load();
     live.randomUntilMs = playerContext.spontaneous.randomUntilMs.load();
-    live.randomSeconds = playerContext.spontaneous.morningActive.load() ? copy.morningErectionDurationSeconds :
-        copy.randomErectionDurationSeconds;
+    live.randomSeconds = static_cast<int>(playerContext.spontaneous.randomLengthMs.load() / 1000);
+    const auto erection = erectionTimer.Read();
+    live.erectionUntilMs = erection.untilMs;
+    live.erectionSeconds = static_cast<int>(erection.lengthMs / 1000);
 
     if (checked) {
         for (auto& [code, text] : SuggestedFixes(d)) {
@@ -4839,8 +5065,17 @@ public:
 
         const float started = playerContext.spontaneous.sleepWaitStartedHours.exchange(-1.0F);
         bool allowMorning = false;
-        { std::scoped_lock lock(settingsLock); allowMorning = settings.morningErections; }
+        bool realistic = false;
+        { std::scoped_lock lock(settingsLock); allowMorning = settings.morningErections; realistic = settings.realisticTiming; }
         const float restedHours = started >= 0.0F ? calendar->GetHoursPassed() - started : 0.0F;
+        if (realistic && restedHours > 0.0F) {
+            // Realistic lengths are game time, so sleeping or waiting uses them up.
+            const float scale = GameTimeScale();
+            const auto passed = static_cast<std::int64_t>(restedHours * 3600000.0 / (scale > 0.0F ? scale : 20.0F));
+            erectionTimer.Advance(passed);
+            if (const auto until = playerContext.spontaneous.randomUntilMs.load(); until > 0)
+                playerContext.spontaneous.randomUntilMs.store(std::max<std::int64_t>(1, until - passed));
+        }
         if (allowMorning && restedHours >= 3.0F) {
             playerContext.spontaneous.morningDueMs.store(NowMs() + 1500);
             Record(fmt::format("Morning erection queued after resting for {:.1f} hours", restedHours));
@@ -4858,17 +5093,22 @@ void ResetTransientTimers() {
     SPS::Runtime::ResetApiActorReads();
     SPS::Runtime::ResetActorBridgeRequests();
     SPS::Runtime::ResetPhysicsOperations();
-    ownershipController.ResetPending();
+    ownershipController.ResetSession();
+    erectionTimer.Reset();
+    externalResetNotified.store(false);
+    heldBendUntilMs.store(0);
     recoveryController.ResetTransient();
     diagnosticsRefreshDueMs.store(0);
     playerBonesRefreshDueMs.store(0);
     equipSecondResetPending.store(false);
+    erectMeshSecondCheck.store(false);
     manualPhysicsTestUntilMs.store(0);
     activeManualPhysicsTest.store(-1);
     pendingQuickAction.store(-1);
     pendingQuickActionUntilMs.store(0);
     playerArousalWriteRequested.store(false);
     playerArousalWriteInFlight.store(false);
+    playerArousalWriteFromTimer.store(false);
 }
 
 ModEventSink modEventSink;

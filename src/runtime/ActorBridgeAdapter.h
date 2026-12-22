@@ -30,7 +30,7 @@ bool QueryActorArousal(Controllers::ActorWorkLease lease, RE::Actor* actor,
 bool QueueActorArousalWrite(Controllers::ActorWorkLease lease, RE::Actor* actor,
     float value, std::int64_t allowedAfterMs, ActorArousalWriteCompletion completion);
 bool QueueActorPosition(Controllers::ActorWorkLease lease, RE::Actor* actor,
-    std::string eventName, std::optional<int> nativeBend,
+    std::string eventName,
     std::int64_t allowedAfterMs, ActorPositionCompletion completion);
 bool QueryActorScene(Controllers::ActorWorkLease lease, RE::Actor* actor,
     std::int64_t allowedAfterMs, ActorSceneCompletion completion);

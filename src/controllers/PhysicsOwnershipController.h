@@ -15,17 +15,28 @@ enum class OwnershipPurpose : int {
     resetSoft = 6,
     resetAngle = 7,
     resetMesh = 8,
-    reconnectMesh = 9,
     maintainCBPC = 10,
     // Clean soft rest bake (bridge preparation 6): SMP off, resting clip, reset, SMP on.
     bakeSoft = 11,
-    // CBPC stop on the six bones only (bridge preparation 7). CBPC forgets its
-    // stop flags on every game load; this releases it while the first owner
-    // decision is still waiting for arousal. Success never changes the cached
+    // CBPC stop on the six bones only (SPS_FSMPBridge.ReleasePlayerCBPC). CBPC
+    // forgets its stop flags on every game load; this releases it before the
+    // first owner decision, whose handoff waits for it. Success never changes the cached
     // owner; a failure marks it unknown like any failed transaction, which is
     // already its state at that point (it only runs while no owner is known).
     releaseCBPC = 12
 };
+
+// How long a queued stack that never entered may wait before it is retired.
+// Right after a load the script engine can take many seconds to reach a new
+// stack while other mods start up, and a retry only joins the back of the same
+// queue, so the first handoff keeps its place. An outdated one is still
+// retired early, because it only holds up the new owner.
+inline constexpr std::int64_t kQueuedWaitMs = 5000;
+inline constexpr std::int64_t kStartupQueuedWaitMs = 15000;
+constexpr std::int64_t QueuedWaitLimitMs(bool startup, bool superseded)
+{
+    return startup && !superseded ? kStartupQueuedWaitMs : kQueuedWaitMs;
+}
 
 enum class OwnershipBeginStatus {
     started,
@@ -68,6 +79,10 @@ struct OwnershipCompletion {
     // dynamic. This is the only passive drift proof SPS has.
     bool smpDriftDetected{ false };
     int dynamicBonesAfter{ -1 };
+    // A completed switch to SMP whose last confirmed owner was CBPC: a real fall,
+    // also when an earlier attempt failed or was superseded and left the previous
+    // owner unknown. It decides whether the soft rest is rebuilt afterwards.
+    bool leftCBPC{ false };
 };
 
 // FSMP can prove a bone is dynamic. It cannot prove a bone is kinematic, and
@@ -120,6 +135,8 @@ public:
     [[nodiscard]] OwnershipCompletion Expire(
         std::int64_t now, std::int64_t timeoutMs);
     void ResetPending();
+    // Game load or new game: also forget the last confirmed owner.
+    void ResetSession();
     // Invalidate an opposite request, retaining its slot until completion.
     [[nodiscard]] bool Supersede(bool targetCBPC);
     [[nodiscard]] bool CanMaintainCBPC(

@@ -1,7 +1,7 @@
 Scriptname SPS_PositionBridge Hidden
 
 Int Function GetSPSBridgeVersion() Global
-    Return 7
+    Return 8
 EndFunction
 
 ; No variable, parameter or cast in this script may use a SexLab (or
@@ -28,8 +28,6 @@ Int Function ReadActorSceneState(Actor targetActor, Bool checkOSL, Bool checkSex
         EndIf
     EndIf
     If checkSexLab
-        ; Via SPS_SexLabBridge: this script must not declare SexLab types.
-        ; A missing or older SexLab bridge returns 0 here: unavailable.
         If SPS_SexLabBridge.GetSPSBridgeVersion() < 6
             Return 0
         EndIf
@@ -61,8 +59,6 @@ Int Function ReadActorSceneRole(Actor targetActor, Bool checkSexLab, Bool checkO
         EndIf
     EndIf
     If checkSexLab
-        ; A missing or older SexLab bridge would answer 0 ("no role"); report
-        ; it as failed instead.
         If SPS_SexLabBridge.GetSPSBridgeVersion() < 6
             Return -1
         EndIf
@@ -125,8 +121,7 @@ EndFunction
 
 ; Sends only the SOS/TNG stage event, which sets the angle. No Schlongs of
 ; Skyrim native is called: SOS AE 4.0.0 removed SOSAE_SKSE.SetSchlongBend.
-; unusedNative is kept for the bridge contract.
-Bool Function ApplyActorPosition(String token, String eventName, Bool unusedNative) Global
+Bool Function ApplyActorPosition(String token, String eventName) Global
     If !SPS_FSMPBridge.EnterOperation(token)
         Return False
     EndIf

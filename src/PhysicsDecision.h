@@ -12,6 +12,8 @@ struct NormalDecisionState {
     bool ownerKnown{ false };
     bool usingCBPC{ false };
     bool spontaneousErectionActive{ false };
+    // Realistic timing: resting after an erection ran its full time.
+    bool spent{ false };
 };
 
 enum class SceneRole : int {
@@ -39,6 +41,9 @@ struct SexLabDecisionState : SceneDecisionState {
 // Pure policy: it decides the requested owner but never touches Skyrim,
 // Papyrus, FSMP or CBPC. Keeping this separate makes the most important SPS
 // behaviour testable without starting the game.
+// The arousal at which the player goes erect. Going soft again needs the
+// hysteresis below it.
+float ErectionPoint(const Settings& settings);
 bool NormalSettingsWantCBPC(const Settings& settings, const NormalDecisionState& state);
 bool SexLabSceneWantsCBPC(const Settings& settings, const SexLabDecisionState& state);
 bool OStimSceneWantsCBPC(const Settings& settings, const SceneDecisionState& state);

@@ -21,9 +21,6 @@ struct BoneState {
     RE::NiMatrix3 baseRotation;  // captured before SPS wrote anything
     RE::NiPoint3 baseTranslate;  // captured to prove SPS never moved the bone
     bool captured{ false };
-    bool posed{ false };
-    int bend{ 0 };
-    float degrees{ 0.0F };
 };
 
 // Keyed by form so an unload can drop the entry, and holding the node so a
@@ -128,51 +125,10 @@ bool ApplyLocked(RE::Actor* actor, int bend, float degreesAtMaxBend)
     next.translate = state.baseTranslate;
     bone->local = next;
 
-    state.posed = true;
-    state.bend = bend;
-    state.degrees = tilt.degrees;
     return true;
 }
 
 }  // namespace
-
-bool Clear(RE::Actor* actor)
-{
-    if (!actor) {
-        return false;
-    }
-    std::scoped_lock lock(entriesLock);
-    const auto found = entries.find(actor->GetFormID());
-    if (found == entries.end()) {
-        return false;
-    }
-    auto& entry = found->second;
-    auto* bone = FindBone(actor);
-    if (bone && bone == entry.bone && entry.state.posed) {
-        RE::NiTransform next = bone->local;
-        next.rotate = entry.state.baseRotation;
-        next.translate = entry.state.baseTranslate;
-        bone->local = next;
-    }
-    entry.state.posed = false;
-    entry.state.bend = 0;
-    entry.state.degrees = 0.0F;
-    return true;
-}
-
-bool Recapture(RE::Actor* actor)
-{
-    if (!actor) {
-        return false;
-    }
-    std::scoped_lock lock(entriesLock);
-    const auto found = entries.find(actor->GetFormID());
-    if (found != entries.end()) {
-        found->second.state.captured = false;
-        found->second.state.posed = false;
-    }
-    return ApplyLocked(actor, 0, kDegreesAtMaxBend);
-}
 
 void Forget(std::uint32_t formID)
 {
@@ -184,46 +140,6 @@ void ForgetAll()
 {
     std::scoped_lock lock(entriesLock);
     entries.clear();
-}
-
-PoseState ReadState(RE::Actor* actor)
-{
-    PoseState result{};
-    auto* bone = FindBone(actor);
-    if (!bone) {
-        return result;
-    }
-    result.boneFound = true;
-    if (!actor) {
-        return result;
-    }
-    std::scoped_lock lock(entriesLock);
-    const auto found = entries.find(actor->GetFormID());
-    if (found == entries.end() || found->second.bone != bone) {
-        return result;
-    }
-    result.captured = found->second.state.captured;
-    result.posed = found->second.state.posed;
-    result.bend = found->second.state.bend;
-    result.degrees = found->second.state.degrees;
-    return result;
-}
-
-void LogBoneFrame(RE::Actor* actor)
-{
-    auto* bone = FindBone(actor);
-    if (!bone) {
-        SKSE::log::info("SPS pose angle: '{}' not present on this skeleton", kRootBoneName);
-        return;
-    }
-    const auto& m = bone->local.rotate;
-    SKSE::log::info(
-        "SPS pose angle: '{}' X=({:.3f},{:.3f},{:.3f}) Y=({:.3f},{:.3f},{:.3f}) Z=({:.3f},{:.3f},{:.3f}) T=({:.2f},{:.2f},{:.2f})",
-        kRootBoneName,
-        m.entry[0][0], m.entry[0][1], m.entry[0][2],
-        m.entry[1][0], m.entry[1][1], m.entry[1][2],
-        m.entry[2][0], m.entry[2][1], m.entry[2][2],
-        bone->local.translate.x, bone->local.translate.y, bone->local.translate.z);
 }
 
 void SetConfiguredDegrees(float degrees)
@@ -272,32 +188,6 @@ bool NativeSetActorPoseAngle(
     });
 }
 
-bool NativeClearActorPoseAngle(RE::StaticFunctionTag*, RE::Actor* actor)
-{
-    return QueueOnGameThread(actor, [](RE::Actor* live) { Clear(live); });
-}
-
-bool NativeRecaptureActorPoseAngle(RE::StaticFunctionTag*, RE::Actor* actor)
-{
-    return QueueOnGameThread(actor, [](RE::Actor* live) { Recapture(live); });
-}
-
-// 0 = base bone missing, 1 = bone present but no SPS pose applied, 2 = posed.
-// A single int avoids depending on Papyrus array marshalling for a diagnostic.
-std::int32_t NativeReadActorPoseAngle(RE::StaticFunctionTag*, RE::Actor* actor)
-{
-    const auto state = ReadState(actor);
-    if (!state.boneFound) {
-        return 0;
-    }
-    return state.posed ? 2 : 1;
-}
-
-void NativeLogActorPoseFrame(RE::StaticFunctionTag*, RE::Actor* actor)
-{
-    LogBoneFrame(actor);
-}
-
 }  // namespace
 
 bool RegisterPoseAngleNatives(RE::BSScript::IVirtualMachine* vm)
@@ -306,10 +196,6 @@ bool RegisterPoseAngleNatives(RE::BSScript::IVirtualMachine* vm)
         return false;
     }
     vm->RegisterFunction("SetActorPoseAngle", "SPS_PoseAngle", NativeSetActorPoseAngle);
-    vm->RegisterFunction("ClearActorPoseAngle", "SPS_PoseAngle", NativeClearActorPoseAngle);
-    vm->RegisterFunction("RecaptureActorPoseAngle", "SPS_PoseAngle", NativeRecaptureActorPoseAngle);
-    vm->RegisterFunction("ReadActorPoseAngle", "SPS_PoseAngle", NativeReadActorPoseAngle);
-    vm->RegisterFunction("LogActorPoseFrame", "SPS_PoseAngle", NativeLogActorPoseFrame);
     return true;
 }
 

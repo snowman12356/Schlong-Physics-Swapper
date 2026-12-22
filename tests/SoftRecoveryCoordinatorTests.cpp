@@ -252,17 +252,63 @@ void CbpcReleaseOncePerLoad()
 {
     // CBPC clears its stop flags on every load: release once, bounded.
     Coordinator c;
-    Expect(c.CbpcReleaseWanted(), "release wanted after a load");
+    Expect(c.CbpcReleaseWanted(true) && c.CbpcReleaseWanted(false),
+        "release wanted after a load, whether or not arousal is already known");
     c.OnCbpcReleaseQueued();
     c.OnCbpcReleaseQueued();
-    Expect(c.CbpcReleaseWanted(), "still wanted after two failed attempts");
+    Expect(c.CbpcReleaseWanted(true), "still wanted after two failed attempts while arousal is awaited");
+    Expect(!c.CbpcReleaseWanted(false), "one attempt only when it would hold up the first handoff");
     c.OnCbpcReleaseQueued();
-    Expect(!c.CbpcReleaseWanted(), "stops after three attempts");
+    Expect(!c.CbpcReleaseWanted(true), "stops after three attempts");
     c.ResetSession();
-    Expect(c.CbpcReleaseWanted(), "the next load wants it again");
+    Expect(c.CbpcReleaseWanted(false), "the next load wants it again");
     c.OnCbpcReleaseQueued();
     c.OnCbpcReleased();
-    Expect(!c.CbpcReleaseWanted(), "not wanted once released");
+    Expect(!c.CbpcReleaseWanted(true) && !c.CbpcReleaseWanted(false), "not wanted once released");
+}
+
+void ExternalRebuildsAreBounded()
+{
+    Coordinator c;
+    Expect(c.AllowExternalRebuild(1000) && c.AllowExternalRebuild(6000) && c.AllowExternalRebuild(11000),
+        "a few reset notifications each get a rebuild");
+    Expect(!c.AllowExternalRebuild(16000), "a mod that keeps resetting is not followed forever");
+    Expect(!c.AllowExternalRebuild(16000 + Coordinator::kExternalRebuildDecayMs),
+        "refused notifications keep the limit active");
+    Expect(c.AllowExternalRebuild(16001 + 2 * Coordinator::kExternalRebuildDecayMs), "a quiet minute restores the budget");
+    (void)c.AllowExternalRebuild(200000);
+    (void)c.AllowExternalRebuild(200001);
+    (void)c.AllowExternalRebuild(200002);
+    c.ResetSession();
+    Expect(c.AllowExternalRebuild(200003), "a game load restores the budget");
+}
+
+void ExternalResetChecksInTheSceneAndRebuildsAfterIt()
+{
+    Coordinator c;
+    c.Request("an external physics reset", false, false, 0);
+    c.Request("an external physics reset", true, false, 0);
+    const auto during = c.Evaluate(Soft(2000, "a SexLab scene"));
+    Expect(during.action == Action::confirm && during.bakeRequested, "the owner is checked during the scene");
+    c.OnDispatched(during, false);
+    Expect(c.Evaluate(Soft(4000, "a SexLab scene")).action == Action::wait, "the rebuild waits for the scene");
+    (void)c.Evaluate(Soft(10000));
+    const auto after = c.Evaluate(Soft(12100));
+    Expect(after.action == Action::bake, "and runs once it is over");
+    c.OnDispatched(after, true);
+    Expect(c.Evaluate(Soft(20000)).action == Action::none, "one rebuild covers both requests");
+}
+
+void MissingShaftMeshIsReportedOnce()
+{
+    Coordinator c;
+    Expect(!c.ShaftMissing() && !c.OnShaftSeen(), "a shaft is assumed until a rebuild finds none");
+    Expect(c.OnShaftMissing() && !c.OnShaftMissing() && c.ShaftMissing(), "missing is reported once");
+    Expect(!c.SmpSilent(), "a missing mesh is not a silent SMP");
+    Expect(c.OnShaftSeen() && !c.OnShaftSeen() && !c.ShaftMissing(), "its return is reported once");
+    (void)c.OnShaftMissing();
+    c.ResetSession();
+    Expect(!c.ShaftMissing(), "a game load starts over");
 }
 
 void ResetSessionForgetsTheRound()
@@ -297,6 +343,9 @@ int main()
     SmpProofFollowUpIsBounded();
     BakeRulesAndRetries();
     CbpcReleaseOncePerLoad();
+    ExternalRebuildsAreBounded();
+    ExternalResetChecksInTheSceneAndRebuildsAfterIt();
+    MissingShaftMeshIsReportedOnce();
     ResetSessionForgetsTheRound();
     if (failures != 0) {
         std::cerr << failures << " soft recovery test(s) failed\n";

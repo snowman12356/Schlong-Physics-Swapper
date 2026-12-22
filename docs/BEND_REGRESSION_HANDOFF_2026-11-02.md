@@ -1,8 +1,7 @@
 # SOS AE 4.0.0 bend removal: evidence
 
 Kept from the 2026-11-02 bend-regression handoff (the rest is in git history):
-what SOS AE 4.0.0 removed, SOS's own `PlayBend` contract, and the disassembly
-of the removed native.
+what SOS AE 4.0.0 removed and SOS's own `PlayBend` contract.
 
 ## What the SOS AE update broke
 
@@ -51,28 +50,3 @@ void PlayBend(RE::FormID a_actorID, int a_level)
 | 1-9 | `SOSBend-9` .. `SOSBend-1` |
 | 10-19 | `SOSBend0` .. `SOSBend9` |
 | 20 | `SOSBend10` (graph binds no such event; resolves to nothing) |
-
-### The disassembled original native
-
-`SetSchlongBend` in the pre-update DLL agrees, confirmed by reading the actual
-function body at `0x18007a520`:
-
-```asm
-cmp  [rsp+0xe0], 0        ; akBendValue <= 0 ?
-jg   .format
-lea  rdx, "SOSFlaccid"
-call NotifyAnimationGraph
-.format:
-mov  [rsp+0x24], 0x14     ; clamp high = 20
-mov  [rsp+0x28], 0        ; clamp low  = 0
-call clamp
-sub  eax, 0xa             ; value - 10
-cmp  [rsp+0x20], 0xa
-mov  [rsp+0x20], 0xa      ; cap (value - 10) at 10
-lea  rdx, "SOSBend{}"
-call fmt::format
-call NotifyAnimationGraph
-```
-
-So the old native did exactly `PlayBend`: flaccid at 0, otherwise
-`clamp(bend, 0, 20) - 10` capped at 10.

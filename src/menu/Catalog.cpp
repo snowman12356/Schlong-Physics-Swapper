@@ -145,6 +145,8 @@ const std::array kEntries{
         &ShowMilliseconds<&Settings::softeningDurationMs> },
     Action("preview", Page::erection, "How fast", "Preview rise and fall",
         "Plays the rise with the current timing. Available while erect."),
+    Toggle<&Settings::realisticTiming>("realistic-timing", Page::erection, "Realistic timing", "Realistic timing",
+        "Erections last 5 to 30 game minutes, a different length each time. When arousal reaches 100 the timer starts, and when it ends arousal goes back to 0."),
     Toggle<&Settings::randomErections>("random", Page::erection, "Random erections", "Allow random erections",
         "Now and then the player becomes erect for a while, whatever the arousal."),
     Entry{ "random-min", Page::erection, "Random erections", "Shortest gap",

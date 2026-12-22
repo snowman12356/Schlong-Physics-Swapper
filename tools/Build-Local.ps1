@@ -66,8 +66,7 @@ else {
 $CommonLib = Resolve-SPSFirstDirectory @(
     $CommonLib,
     (Join-Path $dependencyRoot 'CommonLibSSE-NG'),
-    (Join-Path $referenceRoot 'native\CommonLibSSE-NG'),
-    (Join-Path $workspace '.research-commonlib-download\CommonLibSSE-NG-ng')
+    (Join-Path $referenceRoot 'native\CommonLibSSE-NG')
 )
 if (-not $CommonLib) {
     throw 'CommonLibSSE-NG was not found. Set COMMONLIB_SSE_FOLDER or pass -CommonLib.'
@@ -76,7 +75,6 @@ if (-not $CommonLib) {
 $VcpkgRoot = Resolve-SPSVcpkgRoot @(
     $VcpkgRoot,
     (Join-Path $dependencyRoot 'vcpkg'),
-    (Join-Path $workspace '.research-vcpkg-download\vcpkg-master'),
     'C:\vcpkg-master'
 )
 if (-not $VcpkgRoot) {
@@ -159,8 +157,7 @@ $mappedBuild = Convert-ToMappedPath $physicalBuild
 $mcpSource = Resolve-SPSFirstDirectory @(
     $MenuFramework,
     (Join-Path $dependencyRoot 'SKSE-Menu-Framework-3-Example'),
-    (Join-Path $referenceRoot 'native\SKSE-Menu-Framework-3-Example'),
-    (Join-Path $workspace '.research-mcp-example-download\SKSE-Menu-Framework-3-Example-master')
+    (Join-Path $referenceRoot 'native\SKSE-Menu-Framework-3-Example')
 )
 
 if ($mcpSource) { & (Join-Path $PSScriptRoot 'Test-MenuExports.ps1') -MenuFramework $mcpSource }

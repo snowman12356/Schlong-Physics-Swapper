@@ -40,7 +40,7 @@ struct VersionProbe {
     }
 };
 VersionProbe arousalVersion{ 3 };
-VersionProbe positionVersion{ 7 };
+VersionProbe positionVersion{ 8 };
 VersionProbe ostimVersion{ 4 };
 
 class VersionCallback final : public RE::BSScript::IStackCallbackFunctor {
@@ -350,14 +350,9 @@ bool QueueActorArousalWrite(Controllers::ActorWorkLease lease, RE::Actor* actor,
 }
 
 bool QueueActorPosition(Controllers::ActorWorkLease lease, RE::Actor* actor,
-    std::string eventName, std::optional<int> nativeBend,
+    std::string eventName,
     std::int64_t allowedAfterMs, ActorPositionCompletion completion)
 {
-    // nativeBend is intentionally ignored: SOS AE 4.0.0 removed the native angle
-    // call, and SPS now owns the angle through SosPoseAngle. The parameter is
-    // kept so existing callers (basic and managed NPC paths) compile unchanged
-    // and so the legacy request shape stays visible in the call sites.
-    (void)nativeBend;
     if (!completion || !TargetReady(lease, actor, allowedAfterMs) || !PositionEvent(eventName) ||
         eventName.empty() ||
         !PositionBackendAvailable() ||
@@ -376,8 +371,7 @@ bool QueueActorPosition(Controllers::ActorWorkLease lease, RE::Actor* actor,
             [completion = std::move(completion)](auto ticket, float value) { completion(ticket, value == 1.0F); }, true)
     };
     if (DispatchStaticWithCallback("SPS_PositionBridge", "ApplyActorPosition", allowedAfterMs, now,
-            std::move(callback), RE::BSFixedString(token), RE::BSFixedString(eventName),
-            false)) return true;
+            std::move(callback), RE::BSFixedString(token), RE::BSFixedString(eventName))) return true;
     requests.Discard(token);
     CompletePhysicsOperation(token);
     return false;

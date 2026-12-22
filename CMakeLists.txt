@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SchlongPhysicsSwapper VERSION 2.3.0.8 LANGUAGES CXX)
+project(SchlongPhysicsSwapper VERSION 2.3.0.9 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT DEFINED ENV{COMMONLIB_SSE_FOLDER})
@@ -71,6 +71,7 @@ add_library(SPSCore STATIC    src/api/ExternalControlRegistry.cpp
     src/controllers/BasicNpcPolicy.cpp
     src/controllers/BasicNpcPolicy.h
     src/controllers/ExecutionClock.h
+    src/controllers/ErectionTimer.h
     src/controllers/PapyrusOperationGate.h
     src/controllers/SceneState.h
     src/controllers/PhysicsOwnershipController.cpp
@@ -214,34 +215,3 @@ if(SPS_BUILD_API_TEST_PLUGIN)
   target_compile_definitions(SPSAPITestPlugin PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_precompile_headers(SPSAPITestPlugin PRIVATE src/PCH.h)
 endif()
-
-install(TARGETS ${PROJECT_NAME} RUNTIME DESTINATION "SKSE/Plugins")
-install(FILES
-    config/SchlongPhysicsSwapper.ini
-    config/CBPCMasterConfig_ZZZ_SchlongPhysicsSwapper.txt
-    config/CBPConfig_ZZZ_SchlongPhysicsSwapper.txt
-    DESTINATION "SKSE/Plugins"
-)
-install(FILES scripts/SPS_SexLabBridge.pex DESTINATION "Scripts")
-install(FILES scripts/Source/SPS_SexLabBridge.psc DESTINATION "Source/Scripts")
-install(FILES scripts/SPS_PositionBridge.pex DESTINATION "Scripts")
-install(FILES scripts/Source/SPS_PositionBridge.psc DESTINATION "Source/Scripts")
-install(FILES scripts/SPS_ArousalBridge.pex DESTINATION "Scripts")
-install(FILES scripts/Source/SPS_ArousalBridge.psc DESTINATION "Source/Scripts")
-install(FILES scripts/SPS_FSMPBridge.pex DESTINATION "Scripts")
-install(FILES scripts/Source/SPS_FSMPBridge.psc DESTINATION "Source/Scripts")
-install(FILES scripts/SPS_PoseAngle.pex DESTINATION "Scripts")
-install(FILES scripts/Source/SPS_PoseAngle.psc DESTINATION "Source/Scripts")
-install(FILES scripts/SPS_OStimBridge.pex DESTINATION "Optional/OStim/Scripts")
-install(FILES scripts/Source/SPS_OStimBridge.psc DESTINATION "Optional/OStim/Source/Scripts")
-install(FILES
-    "compat/SOFTBODY SPS/SKSE/Plugins/hdtSkinnedMeshConfigs/MaleGenitals.xml"
-    "compat/SOFTBODY SPS/SKSE/Plugins/hdtSkinnedMeshConfigs/MaleGenitalsSoft.xml"
-    "compat/SOFTBODY SPS/SKSE/Plugins/hdtSkinnedMeshConfigs/MaleGenitalsToAnus.xml"
-    DESTINATION "Optional/SOFTBODY SPS/SKSE/Plugins/hdtSkinnedMeshConfigs"
-)
-install(FILES "compat/SOFTBODY SPS/README.md" DESTINATION "Optional/SOFTBODY SPS")
-install(FILES "compat/Personal Physics/SKSE/Plugins/hdtSkinnedMeshConfigs/MaleGenitals.xml"
-    DESTINATION "Optional/Personal Physics/SKSE/Plugins/hdtSkinnedMeshConfigs")
-install(FILES "compat/Personal Physics/README.md" DESTINATION "Optional/Personal Physics")
-install(DIRECTORY fomod DESTINATION ".")

@@ -19,7 +19,7 @@ SKSE64 source
 https://github.com/ianpatt/skse64
 
 CommonLibSSE-NG source used by SPS
-https://github.com/CharmedBaryon/CommonLibSSE-NG
+https://github.com/alandtse/CommonLibSSE-NG
 
 Current CommonLibSSE-NG development
 https://github.com/doodlum/CommonLibSSE-NG

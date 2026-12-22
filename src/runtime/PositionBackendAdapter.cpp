@@ -13,15 +13,6 @@
 namespace SPS::Runtime {
 namespace {
 
-// Schlongs of Skyrim AE 4.0.0 removed SOSAE_SKSE.SetSchlongBend. The script that
-// ships with SPS still calls it, so a native bend request can no longer be
-// dispatched and must not be attempted: a failed Papyrus stack would be reported
-// as a failed angle instead of an unsupported one.
-//
-// The graph events and AnimObjects that the same update uses for its own keys
-// are unaffected, which is what the event fallback below relies on.
-constexpr bool kSosAeNativeBendRemoved = true;
-
 // The Papyrus fallback below is held back for a while after a load or a player
 // mesh rebuild, for SOS and TNG alike. Crash reports (2.3.0 and 2.3.0.1, TNG,
 // SendPlayerAnimationEvent a few seconds after loading) fault inside the

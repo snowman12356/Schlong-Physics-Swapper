@@ -2,6 +2,7 @@
 
 #include "controllers/ActorRequestLedger.h"
 #include "controllers/ManagedActorRegistry.h"
+#include "controllers/PhysicsOwnershipController.h"
 #include "PapyrusGateway.h"
 #include "SPSAPI.h"
 #include "controllers/PapyrusOperationGate.h"
@@ -211,7 +212,10 @@ bool OrderedFsmpBridgeAvailable()
     if (bridgeVersion.load() != 0) return bridgeVersion.load() == kPhysicsBridgeVersion;
     const auto now = NowMs();
     if (now < versionRetryAfterMs.load()) return false;
-    if (versionPending.load() && now - versionStartedMs.load() < 5000) return false;
+    // Asking again discards the first answer and joins the back of the script
+    // queue, so a busy load is given time to answer the first query.
+    if (versionPending.load() &&
+        now - versionStartedMs.load() < Controllers::kStartupQueuedWaitMs) return false;
     if (!PapyrusReady(0, now)) return false;
     const auto generation = ++versionGeneration;
     versionPending.store(true);
@@ -243,6 +247,27 @@ OwnershipDispatchResult SetPlayerPhysicsOwner(
     if (DispatchStaticWithCallback("SPS_FSMPBridge", "SetPlayerOwnerV3",
             allowedAfterMs, nowMs, std::move(callback),
             RE::BSFixedString(token), useCBPC, preparation, softBend))
+        return OwnershipDispatchResult::queued;
+    operationGate.Complete(token);
+    return OwnershipDispatchResult::failed;
+}
+
+OwnershipDispatchResult ReleasePlayerCbpc(
+    std::int64_t allowedAfterMs, std::int64_t nowMs, OwnershipCompletion completion)
+{
+    if (!completion) return OwnershipDispatchResult::failed;
+    // Starts the version query when none is running, so both share one wait.
+    // Only a bridge that already answered with another version is refused here.
+    (void)OrderedFsmpBridgeAvailable();
+    const int version = bridgeVersion.load();
+    if (version != 0 && version != kPhysicsBridgeVersion) return OwnershipDispatchResult::failed;
+    const auto token = NewOperationToken();
+    if (!operationGate.Prepare(token)) return OwnershipDispatchResult::failed;
+    RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback{
+        new OwnerCompletionCallback(token, std::move(completion))
+    };
+    if (DispatchStaticWithCallback("SPS_FSMPBridge", "ReleasePlayerCBPC",
+            allowedAfterMs, nowMs, std::move(callback), RE::BSFixedString(token)))
         return OwnershipDispatchResult::queued;
     operationGate.Complete(token);
     return OwnershipDispatchResult::failed;

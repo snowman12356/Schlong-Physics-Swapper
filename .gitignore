@@ -50,13 +50,6 @@ node_modules/
 
 # Local experiments. Keep the SPS-owned P+ bridge and build declarations.
 scripts/*
-!scripts/SPS_SexLabBridge.pex
-!scripts/SPS_OStimBridge.pex
-!scripts/SPS_FSMPBridge.pex
-!scripts/SPS_PositionBridge.pex
-!scripts/SPS_ArousalBridge.pex
-!scripts/SPS_PoseAngle.pex
-!scripts/SPS_IdentityBridge.pex
 !scripts/Source/
 scripts/Source/*
 !scripts/Source/SPS_SexLabBridge.psc
@@ -88,8 +81,6 @@ scripts/BuildStubs/*
 !scripts/SPS_IdentityBridge.pex
 MaleGenitals*.xml
 UBE-Amazing*.xml
-audit-bodyslide.ps1
-remove-approved-bodyslide-stale.ps1
 
 # IDE and OS files
 *.user
@@ -100,7 +91,7 @@ remove-approved-bodyslide-stale.ps1
 Thumbs.db
 Desktop.ini
 
-# The optional OSL 2.9.0-to-2.9.2 compatibility files are allow-listed below.
+# The optional OSL 2.9.0 compatibility files are allow-listed below.
 compat/*
 !compat/OSL Aroused/
 compat/OSL Aroused/*
@@ -112,11 +103,9 @@ compat/OSL Aroused/Scripts/*
 !compat/OSL Aroused/Scripts/Source/
 compat/OSL Aroused/Scripts/Source/*
 !compat/OSL Aroused/Scripts/Source/OSLAroused_Main.psc
-!compat/SOFTBODY SPS/
-!compat/SOFTBODY SPS/**
-!compat/SOFTBODY SPS No Body Collision/
-!compat/SOFTBODY SPS No Body Collision/**
 !compat/SOFTBODY SPS Natural Hang/
 !compat/SOFTBODY SPS Natural Hang/**
 !compat/Personal Physics/
 !compat/Personal Physics/**
+!compat/Classic Menu/
+!compat/Classic Menu/**

@@ -25,7 +25,7 @@ std::string FormatSupportReport(const SupportReportInput& input)
         "PlayerBones={}/6 XML={}/{} [{}]\nCBPCMap={}/{} [{}]\nCBPCParameters={}/{} [{}]\n"
         "SwitchSuccesses={} SwitchFailures={} BendApplies={} LoadSMPResets={} LastLoadSMPResetMs={} LastAction={} LastError={}\n"
         "Position: Enabled={} Requested={} Applied={} LastMethod={} LastSucceeded={} AutoSuspended={} GuardRemainingMs={}\n"
-        "Settings: Enabled={} Mode={} Threshold={:.0f} Hysteresis={:.0f} ErectBend={} SoftAngle={} SoftBend={} PollMs={} SexLabOverride={} SexLabRoleSwitching={} OStimOverride={} OStimRoleSwitching={} BottomBehavior={} UnknownRole={} EndDelayMs={} CooldownMs={} ResetSMPAfterLoad={} LoadResetDelayMs={} EquipmentRecovery={} BendMethod={} Animate={} Gradual={} ArousalBased={} ErectionStart={:.0f} ErectionMs={} SofteningMs={} RandomErections={} RandomMinMinutes={} RandomMaxMinutes={} RandomDurationSeconds={} RandomSafeMoments={} Refractory={} RefractoryMinutes={} MorningErections={} MorningDurationSeconds={} BounceGuard={} SettleMs={} SeparateSexLabBend={} SexLabBend={} MaxFailures={} PPA={} VerboseLogging={}\n"
+        "Settings: Enabled={} Mode={} Threshold={:.0f} Hysteresis={:.0f} ErectBend={} SoftAngle={} SoftBend={} PollMs={} SexLabOverride={} SexLabRoleSwitching={} OStimOverride={} OStimRoleSwitching={} BottomBehavior={} UnknownRole={} EndDelayMs={} CooldownMs={} ResetSMPAfterLoad={} LoadResetDelayMs={} EquipmentRecovery={} BendMethod={} Animate={} Gradual={} ArousalBased={} ErectionStart={:.0f} ErectionMs={} SofteningMs={} RandomErections={} RandomMinMinutes={} RandomMaxMinutes={} RandomDurationSeconds={} RandomSafeMoments={} RealisticTiming={} Refractory={} RefractoryMinutes={} MorningErections={} MorningDurationSeconds={} BounceGuard={} SettleMs={} SeparateSexLabBend={} SexLabBend={} MaxFailures={} PPA={} VerboseLogging={}\n"
         "\nSuggested fixes\n{}",
         input.version, input.runtimeVersion, input.skseVersion,
         input.components.menuFramework, input.components.osl, input.components.slo,
@@ -71,7 +71,7 @@ std::string FormatSupportReport(const SupportReportInput& input)
         s.erectionDurationMs, s.softeningDurationMs, s.randomErections,
         s.randomErectionMinMinutes, s.randomErectionMaxMinutes,
         s.randomErectionDurationSeconds, s.randomErectionSafeMoments,
-        s.spontaneousRefractory, s.refractoryMinutes, s.morningErections,
+        s.realisticTiming, s.spontaneousRefractory, s.refractoryMinutes, s.morningErections,
         s.morningErectionDurationSeconds, s.bounceGuard, s.settleDelayMs,
         s.useSexLabBend, s.sexLabBend, s.maxBendFailures, input.ppaLoaded,
         s.verboseLogging, input.fixes);

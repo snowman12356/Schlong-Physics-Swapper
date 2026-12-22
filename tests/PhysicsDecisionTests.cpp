@@ -4,6 +4,7 @@
 #include "controllers/PositionController.h"
 #include "controllers/PhysicsOwnershipController.h"
 #include "controllers/RecoveryController.h"
+#include "controllers/ErectionTimer.h"
 #include "controllers/ExecutionClock.h"
 #include "controllers/PapyrusOperationGate.h"
 #include "controllers/SceneState.h"
@@ -185,8 +186,11 @@ int main(int argc, char** argv)
     saved.erectionStartArousal = 31.5F;
     saved.randomErections = true;
     saved.verboseLogging = true;
+    saved.realisticTiming = true;
     Expect(SPS::Core::SaveSettings(currentIni, saved), "settings save succeeds");
     const auto roundTrip = SPS::Core::LoadSettings(currentIni, legacyIni);
+    Expect(roundTrip.settings.realisticTiming, "realistic timing survives a save and load");
+    Expect(!SPS::Core::Settings{}.realisticTiming, "realistic timing is off by default");
     Expect(roundTrip.settings == saved, "settings round trip preserves every value");
     Expect(!roundTrip.migratedLegacy && !roundTrip.shouldWriteCurrent, "current settings do not trigger migration");
 
@@ -287,6 +291,10 @@ int main(int argc, char** argv)
             }
         }
         Expect(undocumented == 0, "every setting is documented in the shipped INI template");
+
+        // A missing key and "Restore recommended" must behave like the packaged file.
+        Expect(SPS::Core::LoadSettings(templatePath, testRoot / "no-legacy.ini").settings == SPS::Core::Settings{},
+            "shipped INI template values match the built-in defaults");
 
         // The template must also still carry the one-time migration switch,
         // otherwise existing 1.2.x installations silently lose their settings.
@@ -610,6 +618,25 @@ int main(int argc, char** argv)
     Expect(!ownership.Complete(expiringOwnerRequest.generation, true, 33100).matched,
         "callback arriving after ownership timeout is ignored");
 
+    using SPS::Controllers::QueuedWaitLimitMs;
+    Expect(QueuedWaitLimitMs(false, false) == 5000 && QueuedWaitLimitMs(true, false) == 15000 &&
+        QueuedWaitLimitMs(true, true) == 5000,
+        "the first queued handoff after a load keeps its place; an outdated one is retired early");
+    {
+        SPS::Controllers::PhysicsOwnershipState loadState;
+        SPS::Controllers::PhysicsOwnershipController load(loadState);
+        const auto release = load.Begin(false, SPS::Controllers::OwnershipPurpose::releaseCBPC, false, 1000);
+        const auto released = load.Complete(release.generation, true, 2000);
+        Expect(released.success && !loadState.known.load() && !released.leftCBPC,
+            "releasing CBPC after a load does not select an owner");
+        const auto failing = load.Begin(false, SPS::Controllers::OwnershipPurpose::releaseCBPC, false, 3000);
+        Expect(!load.Complete(failing.generation, false, 4000).success && loadState.retryAfterMs.load() == 0,
+            "a failed release does not delay the first handoff");
+        const auto handoff = load.Begin(false, SPS::Controllers::OwnershipPurpose::switchOwner, false, 5000);
+        Expect(!load.Complete(handoff.generation, false, 6000).success && loadState.retryAfterMs.load() == 7000,
+            "a failed handoff still waits before its retry");
+    }
+
     // The old relaxation branch required known=true after failure had set it false.
     Expect(SPS::Core::SoftHandoffNeedsRetry(false, false, true),
         "timed-out relaxation can reacquire unknown ownership");
@@ -676,7 +703,7 @@ int main(int argc, char** argv)
     for (const auto purpose : { Purpose::switchOwner, Purpose::confirmSoft,
              Purpose::confirmCBPC, Purpose::restore, Purpose::resetLoad,
              Purpose::resetSoft, Purpose::resetAngle, Purpose::resetMesh,
-             Purpose::reconnectMesh, Purpose::maintainCBPC }) {
+             Purpose::maintainCBPC }) {
         for (const bool target : { false, true }) {
             if (purpose == Purpose::maintainCBPC && !target) continue;
             for (const bool entered : { false, true }) {
@@ -721,6 +748,127 @@ int main(int argc, char** argv)
                     "fresh ordered handoff acknowledges the latest requested owner");
             }
         }
+    }
+
+    // Realistic timing: lengths in game time, and the timer that arousal 100 starts.
+    {
+        namespace Timing = SPS::Controllers::RealisticTiming;
+        Expect(Timing::RealMs(30, 20.0F) == 90000 && Timing::RealMs(5, 20.0F) == 15000 &&
+            Timing::RealMs(30, 1.0F) == 1800000, "game minutes follow the time scale");
+        Expect(Timing::RealMs(30, 0.0F) == 90000 && Timing::RealMs(30, -5.0F) == 90000,
+            "a missing time scale uses the game's default");
+        Expect(Timing::RealMs(5, 1000.0F) == 5000, "a very fast clock keeps a visible length");
+
+        using Timer = SPS::Controllers::ErectionTimer;
+        using Event = Timer::Event;
+        const auto at = [](std::int64_t now, float arousal) {
+            Timer::Inputs in;
+            in.now = now;
+            in.enabled = true;
+            in.arousal = arousal;
+            in.softPoint = 55.0F;
+            return in;
+        };
+        const auto step = [](Timer& timer, const Timer::Inputs& in) { return timer.Update(in, 60000, 30000); };
+
+        Timer timer;
+        Expect(step(timer, at(0, 99.0F)) == Event::none && timer.Read().untilMs == 0, "below 100 no timer runs");
+        Expect(step(timer, at(1000, 100.0F)) == Event::started && timer.Read().untilMs == 61000 &&
+            timer.Read().lengthMs == 60000, "arousal 100 starts the timer");
+        Expect(step(timer, at(30000, 80.0F)) == Event::none && !timer.Spent(30000),
+            "arousal drifting down while erect does not restart or stop it");
+        Expect(step(timer, at(60999, 100.0F)) == Event::none, "the timer runs its full length");
+        Expect(step(timer, at(61000, 100.0F)) == Event::finished && timer.Spent(61000), "the end starts the rest");
+        Expect(step(timer, at(62000, 100.0F)) == Event::none && timer.Spent(62000),
+            "arousal still at 100 does not start it again during the rest");
+        Expect(step(timer, at(63000, 0.0F)) == Event::none && !timer.Spent(63000), "arousal back at 0 ends the rest");
+        Expect(step(timer, at(64000, 100.0F)) == Event::started, "reaching 100 again starts a new one");
+
+        Timer readOnly;
+        (void)step(readOnly, at(0, 100.0F));
+        (void)step(readOnly, at(60000, 100.0F));
+        Expect(step(readOnly, at(89999, 100.0F)) == Event::none && readOnly.Spent(89999),
+            "an arousal mod SPS cannot write still gets the rest");
+        Expect(step(readOnly, at(90000, 100.0F)) == Event::started && !readOnly.Spent(90000), "and rises again after it");
+
+        Timer resting;
+        (void)step(resting, at(0, 100.0F));
+        resting.Advance(1000000);
+        Expect(resting.Read().untilMs == 1 && step(resting, at(1000, 100.0F)) == Event::finished,
+            "sleeping through the timer ends it");
+        resting.Advance(1000000);
+        Expect(!resting.Spent(1000), "and sleeping ends the rest");
+        auto high = at(2000, 99.6F);
+        high.risePoint = 100.0F;
+        Timer unreached;
+        Expect(step(unreached, high) == Event::none, "no timer while the threshold is not reached");
+
+        Timer early;
+        (void)step(early, at(0, 100.0F));
+        Expect(step(early, at(5000, 40.0F)) == Event::cancelled && !early.Spent(5000), "going soft early cancels it without a rest");
+        (void)step(early, at(6000, 100.0F));
+        auto scene = at(7000, 100.0F);
+        scene.blocked = true;
+        Expect(step(early, scene) == Event::cancelled && step(early, scene) == Event::none, "a scene stops it and keeps it off");
+        auto unknown = at(8000, 0.0F);
+        (void)step(early, at(8000, 100.0F));
+        unknown.arousal.reset();
+        Expect(step(early, unknown) == Event::none && early.Read().untilMs == 68000, "a missing reading changes nothing");
+        auto off = at(9000, 100.0F);
+        off.enabled = false;
+        Expect(step(early, off) == Event::cancelled && step(early, off) == Event::none, "switching the option off clears it");
+        (void)step(early, at(10000, 100.0F));
+        early.Reset();
+        Expect(early.Read().untilMs == 0 && !early.Spent(10000), "a game load clears it");
+
+        SPS::Core::Settings timed;
+        SPS::Core::NormalDecisionState peak{ 100.0F, true, true, true, false, true };
+        Expect(!SPS::Core::NormalSettingsWantCBPC(timed, peak), "a spent player is soft at arousal 100");
+        peak.spent = false;
+        Expect(SPS::Core::NormalSettingsWantCBPC(timed, peak), "without it arousal decides as before");
+        timed.mode = 2;
+        peak.spent = true;
+        Expect(SPS::Core::NormalSettingsWantCBPC(timed, peak), "always erect ignores the rest");
+        timed.arousalBasedErection = true;
+        Expect(SPS::Core::ErectionPoint(timed) == 20.0F, "rise with arousal goes erect at its start value");
+    }
+
+    // A fall stays a fall when its first attempt fails or lands on another CBPC
+    // transaction: the soft rest rebuild depends on it.
+    {
+        enum class Setback { none, timedOut, failed, superseded };
+        for (const auto setback : { Setback::none, Setback::timedOut, Setback::failed, Setback::superseded }) {
+            SPS::Controllers::PhysicsOwnershipState fallState;
+            SPS::Controllers::PhysicsOwnershipController fall(fallState);
+            const auto toSmp = fall.Begin(false, Purpose::switchOwner, false, 0);
+            Expect(!fall.Complete(toSmp.generation, true, 100).leftCBPC, "the first soft decision is not a fall");
+            const auto rise = fall.Begin(true, Purpose::switchOwner, false, 1000);
+            Expect(!fall.Complete(rise.generation, true, 1100).leftCBPC, "a rise is not a fall");
+            if (setback == Setback::timedOut) {
+                (void)fall.Begin(false, Purpose::switchOwner, true, 5000);
+                Expect(!fall.Expire(10000, 5000).leftCBPC, "a timed-out fall has not left CBPC");
+            } else if (setback == Setback::failed) {
+                const auto failed = fall.Begin(false, Purpose::switchOwner, true, 5000);
+                Expect(!fall.Complete(failed.generation, false, 5200).leftCBPC, "a failed fall has not left CBPC");
+            } else if (setback == Setback::superseded) {
+                const auto probe = fall.Begin(true, Purpose::maintainCBPC, false, 5000);
+                Expect(fall.Supersede(false), "the fall replaces a background check");
+                Expect(!fall.Complete(probe.generation, true, 5200).leftCBPC, "a superseded check is not a fall");
+            }
+            const auto retry = fall.Begin(false, Purpose::switchOwner, true, 12000);
+            Expect(fall.Complete(retry.generation, true, 12400).leftCBPC,
+                "the completed fall reports that CBPC was left, whatever happened before");
+            const auto again = fall.Begin(false, Purpose::switchOwner, false, 14000);
+            Expect(!fall.Complete(again.generation, true, 14400).leftCBPC, "SMP to SMP is not a second fall");
+        }
+        SPS::Controllers::PhysicsOwnershipState loadedState;
+        SPS::Controllers::PhysicsOwnershipController loaded(loadedState);
+        const auto oldErect = loaded.Begin(true, Purpose::switchOwner, false, 0);
+        (void)loaded.Complete(oldErect.generation, true, 100);
+        loaded.ResetSession();
+        const auto afterLoad = loaded.Begin(false, Purpose::switchOwner, false, 1000);
+        Expect(loaded.Complete(afterLoad.generation, true, 1100).leftCBPC == false,
+            "a game load forgets the previous session's owner");
     }
 
     SPS::Controllers::PhysicsOwnershipState drainingState;

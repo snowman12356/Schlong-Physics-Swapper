@@ -4,7 +4,9 @@
 #include "Compatibility.h"
 
 #include <SKSE/SKSE.h>
+#include <algorithm>
 #include <filesystem>
+#include <string_view>
 
 namespace SPS::Runtime {
 namespace {
@@ -57,6 +59,16 @@ SchlongState ReadTng(RE::Actor* actor, const RE::BGSKeyword* gentlewoman)
     return npc->HasKeyword(gentlewoman) ? SchlongState::HasSchlong : SchlongState::None;
 }
 
+// Substring, because FSMP prefixes the names of bones it adds itself, and without
+// case, because the engine's string pool keeps the first spelling it saw.
+bool IsShaftBone(std::string_view name)
+{
+    constexpr std::string_view kTag = "[gen0";
+    return std::search(name.begin(), name.end(), kTag.begin(), kTag.end(), [](char a, char b) {
+        return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+    }) != name.end();
+}
+
 }  // namespace
 
 Controllers::SchlongDecision ReadActorSchlong(RE::Actor* actor, std::string& addonName)
@@ -88,6 +100,29 @@ Controllers::SchlongDecision ReadActorSchlong(RE::Actor* actor, std::string& add
     const auto decision = Controllers::DecideSchlong(sosAe, classic, tng);
     if (decision.source != API::SchlongSource::SosAe || decision.state != SchlongState::HasSchlong) addonName.clear();
     return decision;
+}
+
+ShaftMesh ReadShaftMesh(RE::Actor* actor)
+{
+    auto* root = actor && actor->Is3DLoaded() ? actor->Get3D(false) : nullptr;
+    if (!root) return ShaftMesh::Unknown;
+    bool anySkinned = false;
+    bool found = false;
+    RE::BSVisit::TraverseScenegraphGeometries(root, [&](RE::BSGeometry* geometry) {
+        const auto* skin = geometry ? geometry->GetGeometryRuntimeData().skinInstance.get() : nullptr;
+        if (!skin || !skin->bones || !skin->skinData) return RE::BSVisit::BSVisitControl::kContinue;
+        anySkinned = true;
+        const auto count = skin->skinData->GetBoneCount();
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto* bone = skin->bones[i];
+            if (bone && IsShaftBone(bone->name.c_str())) {
+                found = true;
+                return RE::BSVisit::BSVisitControl::kStop;
+            }
+        }
+        return RE::BSVisit::BSVisitControl::kContinue;
+    });
+    return found ? ShaftMesh::Present : anySkinned ? ShaftMesh::Absent : ShaftMesh::Unknown;
 }
 
 }

@@ -10,7 +10,9 @@ Int Function GetSPSBridgeVersion() Global
 EndFunction
 
 ; FormID to Actor through the SPS DLL. Game.GetForm returns None for FormIDs
-; >= 0x80000000 (light-plugin FE and runtime-created FF references).
+; >= 0x80000000 (light-plugin FE and runtime-created FF references), and
+; Game.GetFormEx does not compile against this project's script sources.
+; SPS_SexLabBridge.SetActorFuta uses this too.
 Actor Function ResolveIdentityActor(Int formID) Global Native
 
 ; Returns "<addon>|<rank>|<baseSex>|<sex>". addon is "" when SOS AE reports no

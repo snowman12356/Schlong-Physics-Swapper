@@ -4,8 +4,8 @@ This optional compatibility component is for GT SOFTBODY 3.37.2 together with
 a compatible SOS, TNG or UBE six-bone genital mesh using
 `NPC Genitals01 [Gen01]` through `NPC Genitals06 [Gen06]`.
 
-It is the SPS author's own preset. It uses the same combined normal, soft and
-anal SOFTBODY collision profiles as "SOFTBODY SPS", with the physics tuned for a
+It is the SPS author's own preset. It combines SOFTBODY's normal, soft and
+anal collision profiles with SPS's shaft dynamics, with the physics tuned for a
 heavier, more natural hang:
 
 - More gravity on the shaft and balls (shaft 0.54 to 0.75, balls 0.90 to 0.95).

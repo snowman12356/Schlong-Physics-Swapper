@@ -55,7 +55,6 @@ $wrongArousalWrite.Signatures = $arousalContract.Signatures.Clone()
 $wrongArousalWrite.Signatures.SetActorArousal = 'Float(String,Int):1'
 Assert-Rejected { Test-SPSPexContract (Join-Path $PackagePath 'Scripts/SPS_ArousalBridge.pex') $wrongArousalWrite } 'incompatible SetActorArousal signature'
 
-# Scene return values must preserve unknown/clear/active, not collapse to Bool.
 $positionContract = $contracts | Where-Object { $_.Name -eq 'SPS_PositionBridge' }
 $wrongScene = $positionContract.Clone()
 $wrongScene.Signatures = $positionContract.Signatures.Clone()
@@ -69,7 +68,6 @@ $oldOstim = $ostimContract.Clone()
 $oldOstim.Version = 1
 Assert-Rejected { Test-SPSPexContract (Join-Path $PackagePath 'Optional/OStim/Scripts/SPS_OStimBridge.pex') $oldOstim } 'incorrect GetSPSBridgeVersion return value'
 
-# Mutate only an isolated copy. The tested package is never changed.
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('SPS-GuardTests-' + [guid]::NewGuid())
 try {
     New-Item -ItemType Directory -Path $temporary | Out-Null

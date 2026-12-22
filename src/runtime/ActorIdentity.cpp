@@ -33,7 +33,7 @@ constexpr std::uint32_t kMaxRemembered = 256;
 constexpr std::uint32_t kManagedRecord = Tag('M', 'N', 'P', 'C');
 constexpr std::uint32_t kManagedRecordVersion = 1;
 
-constexpr int kSexLabBridgeVersion = 9;
+constexpr int kSexLabBridgeVersion = 10;
 // SexLab-free identity reads (SOS addon and, through SPS_SexLabBridge, SexLab sex).
 constexpr int kIdentityBridgeVersion = 1;
 constexpr std::int64_t kDescribeEveryMs = 5000;
@@ -239,7 +239,7 @@ void SendFuta(std::uint32_t formID, bool futa, bool reapply, std::uint64_t sessi
             } else {
                 SKSE::log::warn("{} ({:08X}): SexLab futa {} refused ({})", name, formID,
                     futa ? "set" : "clear",
-                    code == 0 ? "not a female in SexLab, or SexLab unavailable" : "actor not found");
+                    code == 0 ? "SexLab unavailable" : "actor not found");
                 if (!reapply) Notify(fmt::format("SPS could not change SexLab futa for {}", name), allowedAfterMs);
             }
         }),
@@ -316,7 +316,7 @@ void OnRevert(SKSE::SerializationInterface*)
     ClearManagedNpcMembership();
 }
 
-// SPS_IdentityBridge / SPS_SexLabBridge.ResolveIdentityActor. Game.GetForm returns None for FormIDs
+// SPS_IdentityBridge.ResolveIdentityActor. Game.GetForm returns None for FormIDs
 // >= 0x80000000, so light-plugin (FE) and runtime-created (FF) actors such as a
 // spawned follower could never be described or made futa from Papyrus.
 RE::Actor* NativeResolveIdentityActor(RE::StaticFunctionTag*, std::int32_t formID)
@@ -329,7 +329,6 @@ RE::Actor* NativeResolveIdentityActor(RE::StaticFunctionTag*, std::int32_t formI
 bool RegisterActorIdentityNatives(RE::BSScript::IVirtualMachine* vm)
 {
     if (!vm) return false;
-    vm->RegisterFunction("ResolveIdentityActor", "SPS_SexLabBridge", NativeResolveIdentityActor);
     vm->RegisterFunction("ResolveIdentityActor", "SPS_IdentityBridge", NativeResolveIdentityActor);
     return true;
 }

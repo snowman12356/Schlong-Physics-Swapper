@@ -131,8 +131,7 @@ foreach ($xmlFile in $smpXmlFiles) {
     }
 }
 
-foreach ($softbodyOption in @('SOFTBODY SPS Natural Hang')) {
-$softbodySpsRoot = Join-Path $resolvedPackage "Optional\$softbodyOption\SKSE\Plugins\hdtSkinnedMeshConfigs"
+$softbodySpsRoot = Join-Path $resolvedPackage "Optional\SOFTBODY SPS Natural Hang\SKSE\Plugins\hdtSkinnedMeshConfigs"
 foreach ($fileName in @('MaleGenitals.xml', 'MaleGenitalsSoft.xml', 'MaleGenitalsToAnus.xml')) {
     [xml]$combined = Get-Content -LiteralPath (Join-Path $softbodySpsRoot $fileName) -Raw
     $maleShapes = @($combined.system.'per-triangle-shape' | Where-Object { $_.name -eq 'MaleGenitals' })
@@ -145,16 +144,12 @@ foreach ($fileName in @('MaleGenitals.xml', 'MaleGenitalsSoft.xml', 'MaleGenital
             throw "$fileName is missing the SPS collision exclusion: $tag"
         }
     }
-    if ($softbodyOption -eq 'SOFTBODY SPS No Body Collision' -and 'MaleBody' -notin @($maleShape.'no-collide-with-tag')) {
-        throw "$fileName must keep the MaleBody exclusion in the no-body-collision profile."
-    }
     if (@($maleShape.'weight-threshold').Count -eq 0) {
         throw "$fileName is missing SOFTBODY's MaleGenitals weight thresholds."
     }
     if ((Get-Content -LiteralPath (Join-Path $softbodySpsRoot $fileName) -Raw).Contains('GenitalsLag')) {
         throw "$fileName still contains SOFTBODY's rigid genital lag chain."
     }
-}
 }
 
 $personalPhysicsPath = Join-Path $resolvedPackage 'Optional\Personal Physics\SKSE\Plugins\hdtSkinnedMeshConfigs\MaleGenitals.xml'

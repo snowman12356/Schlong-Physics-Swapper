@@ -515,10 +515,8 @@ bool QueueOwnership(Driver& driver, RE::Actor* actor,
             wantCBPC ? "CBPC (erect)" : "SMP (soft)");
     }
     const auto generation = begin.generation;
-    // Preparation 1 stops both engines first; 5 is the reset-only soft refresh
-    // (SPS_FSMPBridge.SetActorOwnerV3).
-    const int preparation = purpose == OwnershipPurpose::resetLoad ? 1 :
-        (purpose == OwnershipPurpose::resetSoft ? 5 : 0);
+    // 5 is the reset-only soft refresh (SPS_FSMPBridge.SetActorOwnerV3).
+    const int preparation = purpose == OwnershipPurpose::resetSoft ? 5 : 0;
     const auto result = SetActorPhysicsOwner(lease, actor, wantCBPC,
         preparation, FsmpActorApiAvailable(),
         allowedAfterMs, now, [ticket, generation, wantCBPC](OwnershipReadback readback) {
@@ -567,7 +565,7 @@ bool QueueOwnership(Driver& driver, RE::Actor* actor,
                     // A real CBPC to SMP handoff: schedule the one soft reset. The
                     // resting pose is sent by Service after this; the reset waits
                     // for it and for the shaft to settle.
-                    if (!wantCBPC && completion.previousKnown && completion.previousCBPC) {
+                    if (completion.leftCBPC) {
                         const auto done = NowMs();
                         state.softResetDueAt = done + 2500;
                         state.softResetUntil = done + 12000;
@@ -839,7 +837,7 @@ void Service(ActorWorkTicket ticket, ActorContext& context, RE::Actor* actor, co
                     const std::string primeEvent =
                         std::string(SPS::Core::PoseTargets::EventName(0, TngLoaded()));
                     driver.positionInFlight = true;
-                    if (!QueueActorPosition(lease, actor, primeEvent, std::nullopt, allowedAfterMs,
+                    if (!QueueActorPosition(lease, actor, primeEvent, allowedAfterMs,
                             [ticket](ActorWorkTicket, bool applied) {
                                 const auto found = drivers.find(Key(ticket));
                                 if (found == drivers.end()) return;
@@ -885,7 +883,7 @@ void Service(ActorWorkTicket ticket, ActorContext& context, RE::Actor* actor, co
             const std::string bottomEvent = TngLoaded() ?
                 std::string(SPS::Core::PoseTargets::EventName(0, true)) : std::string("SOSFlaccid");
             driver.positionInFlight = true;
-            if (!QueueActorPosition(lease, actor, bottomEvent, std::nullopt, allowedAfterMs,
+            if (!QueueActorPosition(lease, actor, bottomEvent, allowedAfterMs,
                     [ticket, bottomEvent](ActorWorkTicket, bool applied) {
                         const auto found = drivers.find(Key(ticket));
                         if (found == drivers.end()) return;
@@ -988,7 +986,7 @@ void Service(ActorWorkTicket ticket, ActorContext& context, RE::Actor* actor, co
     if (index == driver.sentIndex || driver.positionInFlight) return;
     const std::string bendEvent = SPS::Core::PoseTargets::EventName(bendNow, tng);
     driver.positionInFlight = true;
-    if (!QueueActorPosition(lease, actor, bendEvent, std::nullopt, allowedAfterMs,
+    if (!QueueActorPosition(lease, actor, bendEvent, allowedAfterMs,
             [ticket, event = bendEvent, index, target](ActorWorkTicket, bool applied) {
                 const auto found = drivers.find(Key(ticket));
                 if (found == drivers.end()) return;

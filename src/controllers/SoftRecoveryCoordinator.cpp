@@ -1,5 +1,7 @@
 #include "SoftRecoveryCoordinator.h"
 
+#include <utility>
+
 namespace SPS::Controllers {
 
 void SoftRecoveryCoordinator::Request(std::string_view reason, bool bake, bool force, std::int64_t now)
@@ -170,6 +172,35 @@ bool SoftRecoveryCoordinator::SmpSilent() const
     return silentSamples_ >= kSilentSamples;
 }
 
+bool SoftRecoveryCoordinator::AllowExternalRebuild(std::int64_t now)
+{
+    std::scoped_lock guard(lock_);
+    if (now - lastExternalRebuildMs_ > kExternalRebuildDecayMs) externalRebuilds_ = 0;
+    // Refused notifications count as activity too, so an endless stream stays refused.
+    lastExternalRebuildMs_ = now;
+    if (externalRebuilds_ >= kMaxExternalRebuilds) return false;
+    ++externalRebuilds_;
+    return true;
+}
+
+bool SoftRecoveryCoordinator::OnShaftMissing()
+{
+    std::scoped_lock guard(lock_);
+    return !std::exchange(shaftMissing_, true);
+}
+
+bool SoftRecoveryCoordinator::OnShaftSeen()
+{
+    std::scoped_lock guard(lock_);
+    return std::exchange(shaftMissing_, false);
+}
+
+bool SoftRecoveryCoordinator::ShaftMissing() const
+{
+    std::scoped_lock guard(lock_);
+    return shaftMissing_;
+}
+
 bool SoftRecoveryCoordinator::AllowBakeRetry(std::int64_t now)
 {
     std::scoped_lock guard(lock_);
@@ -203,10 +234,10 @@ bool SoftRecoveryCoordinator::CheckBake(int dynamicBefore, int dynamicAfter, int
     return clean;
 }
 
-bool SoftRecoveryCoordinator::CbpcReleaseWanted() const
+bool SoftRecoveryCoordinator::CbpcReleaseWanted(bool waitingForArousal) const
 {
     std::scoped_lock guard(lock_);
-    return !cbpcReleased_ && cbpcReleaseAttempts_ < kMaxCbpcReleaseAttempts;
+    return !cbpcReleased_ && cbpcReleaseAttempts_ < (waitingForArousal ? kMaxCbpcReleaseAttempts : 1);
 }
 
 void SoftRecoveryCoordinator::OnCbpcReleaseQueued()
@@ -229,6 +260,9 @@ void SoftRecoveryCoordinator::ResetSession()
     lastBakeAborted_ = false;
     smpReproofs_ = 0;
     silentSamples_ = 0;
+    shaftMissing_ = false;
+    externalRebuilds_ = 0;
+    lastExternalRebuildMs_ = 0;
     cbpcReleased_ = false;
     cbpcReleaseAttempts_ = 0;
 }

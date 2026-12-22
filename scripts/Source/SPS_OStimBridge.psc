@@ -5,8 +5,7 @@ Int Function GetSPSBridgeVersion() Global
 EndFunction
 
 ; The role of any actor in an OStim scene (player and NPCs).
-; 0 unknown, 1 receiving/on the bottom, 2 penis in use or dominant/on top. Called only from
-; inside the actor bridge after native target validation.
+; 0 unknown, 1 receiving/on the bottom, 2 penis in use or on top.
 Int Function GetActorRole(Actor targetActor) Global
     If targetActor == None || !OActor.IsInOStim(targetActor)
         Return 0
@@ -35,7 +34,7 @@ Int Function GetActorRole(Actor targetActor) Global
     If OMetadata.FindAnyActionForTargetCSV(sceneId, position, "blowjob,deepthroating,penilelicking,handjob,boobjob,footjob,thighjob,buttjob,tailjob,grindingpenis,malemasturbation") >= 0
         Return 2
     EndIf
-    If OMetadata.HasActorTag(sceneId, position, "dominant") || OMetadata.HasActorTag(sceneId, position, "ontop")
+    If OMetadata.HasActorTag(sceneId, position, "ontop")
         Return 2
     EndIf
     If OMetadata.HasActorTag(sceneId, position, "onbottom")
@@ -44,8 +43,6 @@ Int Function GetActorRole(Actor targetActor) Global
     Return 0
 EndFunction
 
-; Called only from inside the actor bridge after native target validation.
-; Actor membership covers NPC threads and a player/NPC shared scene alike.
 Int Function GetActorSceneState(Actor targetActor) Global
     If targetActor == None
         Return 0
@@ -56,10 +53,6 @@ Int Function GetActorSceneState(Actor targetActor) Global
     Return 1
 EndFunction
 
-; Returns 0 when the current OStim scene cannot describe the player's role,
-; 1 when the player is receiving/on the bottom, or 2 when the player's penis is
-; used by an action or the player is dominant/on top. The player's thread is always ThreadID 0 (OThread.psc:3),
-; which GetActorRole resolves through OActor.GetThreadID.
 Int Function GetPlayerRole() Global
     Return GetActorRole(Game.GetPlayer())
 EndFunction

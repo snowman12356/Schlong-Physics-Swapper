@@ -97,7 +97,8 @@ using GetStateFn = Result(__cdecl*)(std::uint32_t actorFormID, StateSnapshot* sn
 using RequestPhysicsFn = RequestHandle(__cdecl*)(const PhysicsRequest* request);
 using ReleasePhysicsFn = Result(__cdecl*)(RequestHandle request);
 // Tell SPS that another plugin rebuilt/reset this actor's physics. SPS waits
-// briefly for the reset to settle, then re-confirms its current owner once.
+// briefly for the reset to settle, then re-confirms its current owner once,
+// and rebuilds SMP's resting pose if the actor is soft.
 using NotifyPhysicsResetFn = Result(__cdecl*)(std::uint32_t actorFormID);
 using RegisterStateListenerFn = ListenerHandle(__cdecl*)(StateChangedCallback callback, void* userData);
 using UnregisterStateListenerFn = Result(__cdecl*)(ListenerHandle listener);

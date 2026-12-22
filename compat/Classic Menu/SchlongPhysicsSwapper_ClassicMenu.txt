@@ -1,0 +1,1 @@
+This file makes SPS show the classic menu. Delete it to get the new menu.

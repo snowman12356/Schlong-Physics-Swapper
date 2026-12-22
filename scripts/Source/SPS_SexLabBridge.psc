@@ -1,16 +1,20 @@
 Scriptname SPS_SexLabBridge Hidden
 
 Int Function GetSPSBridgeVersion() Global
-    Return 9
+    Return 10
 EndFunction
 
 ; Declares SexLab types, so the DLL calls this script only when SexLab is
 ; loaded. Callers that also run without SexLab (SPS_PositionBridge,
 ; SPS_IdentityBridge) reach it through global calls only.
 
+SexLabFramework Function GetSexLab() Global
+    Return Game.GetFormFromFile(0xD62, "SexLab.esm") as SexLabFramework
+EndFunction
+
 ; Actor-level SexLab reads for SPS_PositionBridge. 0 unavailable, 1 clear, 2 active.
 Int Function ReadActorSceneState(Actor target) Global
-    SexLabFramework sexLab = Game.GetFormFromFile(0xD62, "SexLab.esm") as SexLabFramework
+    SexLabFramework sexLab = GetSexLab()
     If target == None || sexLab == None
         Return 0
     EndIf
@@ -23,17 +27,12 @@ EndFunction
 ; -1 when SexLab cannot be resolved (failed, not "no role"), otherwise the
 ; ReadSexLabRole value.
 Int Function ReadActorRole(Actor target) Global
-    SexLabFramework sexLab = Game.GetFormFromFile(0xD62, "SexLab.esm") as SexLabFramework
+    SexLabFramework sexLab = GetSexLab()
     If target == None || sexLab == None
         Return -1
     EndIf
     Return ReadSexLabRole(sexLab.GetActorController(target), target)
 EndFunction
-
-; FormID to Actor through the SPS DLL. Game.GetForm returns None for FormIDs
-; >= 0x80000000 (light-plugin FE and runtime-created FF references), and
-; Game.GetFormEx does not compile against this project's script sources.
-Actor Function ResolveIdentityActor(Int formID) Global Native
 
 ; SexLab's sex for an actor (SexLabRegistry mapping: 0 male, 1 female, 2 futa,
 ; 3 creature male, 4 creature female); baseSex = True ignores SexLab's override.
@@ -45,11 +44,9 @@ Int Function GetActorSex(Actor target, Bool baseSex) Global
     Return SexLabRegistry.GetSex(target, baseSex)
 EndFunction
 
-; Returns 0 when P+ cannot describe the current stage, 1 when the player is
-; receiving/servicing a partner, or 2 when the player's penis is active.
 Int Function GetPlayerRole() Global
     Actor player = Game.GetPlayer()
-    SexLabFramework sexLab = Game.GetFormFromFile(0xD62, "SexLab.esm") as SexLabFramework
+    SexLabFramework sexLab = GetSexLab()
     If player == None || sexLab == None
         Return 0
     EndIf
@@ -57,13 +54,9 @@ Int Function GetPlayerRole() Global
     Return ReadSexLabRole(sexLab.GetActorController(player), player)
 EndFunction
 
-; Diagnostic: P+'s own description of the player's current interactions
-; (sslThreadModel.GetInteractionStringImpl), logged by the DLL when the SexLab
-; role changes so a wrong role can be traced to what P+ detected. "" when the
-; player is not in a P+ thread.
 String Function GetPlayerInteractionString() Global
     Actor player = Game.GetPlayer()
-    SexLabFramework sexLab = Game.GetFormFromFile(0xD62, "SexLab.esm") as SexLabFramework
+    SexLabFramework sexLab = GetSexLab()
     If player == None || sexLab == None
         Return ""
     EndIf
@@ -125,7 +118,7 @@ EndFunction
 ; thread without calling its collision/interaction API during registration.
 Int Function GetPlayerThreadID() Global
     Actor player = Game.GetPlayer()
-    SexLabFramework sexLab = Game.GetFormFromFile(0xD62, "SexLab.esm") as SexLabFramework
+    SexLabFramework sexLab = GetSexLab()
     If player == None || sexLab == None
         Return -2
     EndIf
@@ -142,11 +135,11 @@ EndFunction
 ; stored by SexLab as a faction rank on the actor.
 ; Returns 1 applied, 0 SexLab unavailable, -1 actor not found.
 Int Function SetActorFuta(Int formID, Bool futa) Global
-    Actor target = ResolveIdentityActor(formID)
+    Actor target = SPS_IdentityBridge.ResolveIdentityActor(formID)
     If target == None
         Return -1
     EndIf
-    SexLabFramework sexLab = Game.GetFormFromFile(0xD62, "SexLab.esm") as SexLabFramework
+    SexLabFramework sexLab = GetSexLab()
     If sexLab == None
         Return 0
     EndIf

@@ -43,6 +43,10 @@ public:
     // Read-backs in a row without one dynamic bone before SMP counts as not
     // answering. The first handoff and one full rebuild give exactly three.
     static constexpr int kSilentSamples = 3;
+    // Rebuilds asked for by another mod's reset notification, per quiet period.
+    // Bounded so a mod that answers an SPS reset with its own cannot loop.
+    static constexpr int kMaxExternalRebuilds = 3;
+    static constexpr std::int64_t kExternalRebuildDecayMs = 60000;
 
     struct Inputs {
         std::int64_t now{ 0 };
@@ -54,9 +58,10 @@ public:
         bool handoffPending{ false };
         bool animating{ false };
         bool papyrusReady{ true };
-        // SMP does not answer for the shaft and Soft Body Physics is there to
-        // swing it: another full SMP reset changes nothing, so a rebuild request
-        // runs as a plain check. A manual repair still rebuilds.
+        // Another full SMP reset would change nothing, so a rebuild request runs
+        // as a plain check: SMP does not answer for the shaft and Soft Body
+        // Physics swings it, or an outfit took the shaft mesh away. A manual
+        // repair still rebuilds.
         bool skipRebuilds{ false };
     };
 
@@ -100,6 +105,15 @@ public:
     // says nothing and is ignored.
     [[nodiscard]] SampleChange OnSmpSample(int dynamicBones, int boneCount);
     [[nodiscard]] bool SmpSilent() const;
+    // Whether another mod's reset notification may ask for a rebuild. False once
+    // kMaxExternalRebuilds came without a kExternalRebuildDecayMs pause.
+    [[nodiscard]] bool AllowExternalRebuild(std::int64_t now);
+    // A full rebuild found no dynamic bone and no shaft mesh on the actor.
+    // Returns true the first time.
+    [[nodiscard]] bool OnShaftMissing();
+    // SMP reported a dynamic shaft bone. Returns true when it was missing before.
+    [[nodiscard]] bool OnShaftSeen();
+    [[nodiscard]] bool ShaftMissing() const;
     // A bake failed or was not proven. True: request another bake; false: the
     // retry budget is spent.
     [[nodiscard]] bool AllowBakeRetry(std::int64_t now);
@@ -110,7 +124,10 @@ public:
     [[nodiscard]] static bool BakeClean(int dynamicBefore, int dynamicAfter, int boneCount,
         bool previousBakeAborted);
 
-    [[nodiscard]] bool CbpcReleaseWanted() const;
+    // While the first decision waits for arousal nothing else can run, so a failed
+    // release may be repeated. Otherwise it gets one attempt, because the first
+    // handoff waits behind it and stops CBPC itself when the player is soft.
+    [[nodiscard]] bool CbpcReleaseWanted(bool waitingForArousal) const;
     void OnCbpcReleaseQueued();
     void OnCbpcReleased();
 
@@ -137,6 +154,9 @@ private:
     int smpReproofs_{ 0 };
     std::int64_t lastReproofMs_{ 0 };
     int silentSamples_{ 0 };
+    bool shaftMissing_{ false };
+    int externalRebuilds_{ 0 };
+    std::int64_t lastExternalRebuildMs_{ 0 };
     bool cbpcReleased_{ false };
     int cbpcReleaseAttempts_{ 0 };
 

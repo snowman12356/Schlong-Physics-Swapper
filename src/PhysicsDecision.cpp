@@ -75,6 +75,13 @@ bool BottomWantsCBPC(const Settings& settings, const SceneDecisionState& state)
 
 }
 
+float ErectionPoint(const Settings& settings)
+{
+    return settings.arousalBasedErection ?
+        std::min(settings.threshold, std::clamp(settings.erectionStartArousal, 0.0F, 99.0F)) :
+        settings.threshold;
+}
+
 bool NormalSettingsWantCBPC(const Settings& settings, const NormalDecisionState& state)
 {
     if (settings.mode == 1) {
@@ -86,13 +93,14 @@ bool NormalSettingsWantCBPC(const Settings& settings, const NormalDecisionState&
     if (state.spontaneousErectionActive) {
         return true;
     }
+    if (state.spent) {
+        return false;
+    }
     if (!state.arousalValid) {
         return state.ownerKnown ? state.usingCBPC : false;
     }
 
-    const float erectionPoint = settings.arousalBasedErection ?
-        std::min(settings.threshold, std::clamp(settings.erectionStartArousal, 0.0F, 99.0F)) :
-        settings.threshold;
+    const float erectionPoint = ErectionPoint(settings);
     if (state.usingCBPC) {
         return state.arousal > erectionPoint - settings.hysteresis;
     }

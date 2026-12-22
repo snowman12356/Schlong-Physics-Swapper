@@ -45,6 +45,8 @@ struct Snapshot {
     std::int64_t recordingUntilMs{ 0 };
     std::int64_t randomUntilMs{ 0 };
     int randomSeconds{ 0 };
+    std::int64_t erectionUntilMs{ 0 };
+    int erectionSeconds{ 0 };
 
     std::size_t warnings{ 0 };
     std::string firstWarning;

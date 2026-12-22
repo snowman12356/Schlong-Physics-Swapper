@@ -1,77 +1,71 @@
-# Request to Shizof: read-only CBPC physics-state query
+# Request to Shizof: physics-state query, and permission for an AI-assisted addon
 
 Draft for the user to send (CBPC Nexus page, mod 21224: Posts, or a private
-message to Shizof). Not sent by the agent. Written against CBPC 1.7.3 source
-(`CBPC SSE - 2.3.1 - Source 1.7.3`).
+message to Shizof). Not sent by the agent. Updated 2026-12-21 for CBPC 1.8.2;
+the earlier 1.7.3 version is in git history.
+
+Notes for the user, not part of the message:
+
+- The CBPC 1.8.2 `LICENSE` says the source is not for feeding to AI. The 1.7.3
+  copy does not have that line. The agent read the 1.8.2 source on 2026-12-21
+  before noticing it. The message says so; check that the wording is right for you.
+- The code sketch from the 1.7.3 draft was removed, because it was AI-written from
+  his source.
+- Do not start the CBPC addon, and do not give an AI more of the 1.8.2 source,
+  until he answers.
 
 ---
 
-**Subject:** Small request: read-only query for whether a node is simulated
+**Subject:** Physics-state query for the plugin interface, and a permission question
 
 Hi Shizof,
 
-Up front: I build SPS with AI assistance. I direct the design and test
-everything in game, and an AI coding assistant helps write and review the code.
-That's how this request was put together too: the AI read your published 1.7.3
-source, and I've checked the findings below. Please treat the code sketch as a
-suggestion that may contain mistakes, not as tested code.
-
 I'm the author of Schlong Physics Swapper (SPS, Nexus 188174). SPS hands the six
 `NPC Genitals01-06` bones between Faster HDT-SMP and CBPC, using your
-`CBPCPluginScript.StartPhysics` / `StopPhysics`. Thanks for exposing those, and for
-publishing the source.
+`StartPhysics` / `StopPhysics`. Thank you for those, and for the new plugin
+interface in 1.8.2.
 
-FSMP's `TogglePhysics` returns each bone's previous state, so SPS can confirm
-the SMP side of a handoff. For CBPC there's no way to read anything back.
-`StartPhysics`/`StopPhysics` return nothing and `GetVersion()` returns `"1"`. So
-SPS can only say it *sent* the commands, not that CBPC is simulating the bones.
-Reading your source, the information already exists: the node has a `Thing` in
-the actor's bound `SimObj`, and its `ActorNodeStoppedPhysicsMap` entry isn't
-`true`.
+I have one permission question and one feature request.
 
-Would you consider adding a read-only query? Something like:
+**1. Permission**
 
-```papyrus
-; True when CBPC currently has this node bound for the actor and it is not stopped.
-bool function IsPhysicsActive(Actor npc, String nodeName) global native
-; Optional, so callers can feature-detect the query.
-int function GetApiVersion() global native
-```
+I build SPS with an AI coding assistant. I direct the design and test in game. The
+assistant read your 1.8.2 source while helping me plan an addon, before noticing the
+line in your licence about not feeding the source to AI. I'm sorry about that. It has
+been told not to read any more of it unless you say it's fine.
 
-A possible implementation using what's already in `config.cpp` / `scan.cpp`. It
-was AI-drafted from your source and hasn't been compiled. You know the threading
-far better than I do (for example, iterating `things` while `bind()` clears it),
-so please treat it as a sketch:
+The addon would be a small, separate SKSE plugin that requires the normal CBPC. It
+would be free and open source, credit you, and not include or modify CBPC. Its main
+job would be to stop CBPC on those six bones right after a game load, while SMP owns
+them, by calling your plugin interface.
+
+- Are you OK with me making that addon with AI assistance, given what happened?
+- May the assistant use your interface header (`cbpcinterface001.h`), or the rest of
+  the source? If not, I'll keep it away from both.
+
+**2. Feature request: is CBPC moving this bone?**
+
+FSMP tells SPS the previous state of each bone, so SPS can confirm the SMP side of a
+handoff. I can't find a way to ask CBPC the same thing, so SPS only knows that it sent
+the command.
+
+Would you consider a read-only query in a future interface version? For example:
 
 ```cpp
-bool IsPhysicsActive(StaticFunctionTag*, Actor* actor, BSFixedString nodeName)
-{
-    if (!actor) return false;
-    const std::string key = GetActorNodeString(actor, nodeName);
-    auto stop = ActorNodeStoppedPhysicsMap.find(key);
-    if (stop != ActorNodeStoppedPhysicsMap.end() && stop->second) return false;
-    auto it = actors.find(actor->formID);
-    if (it == actors.end() || !it->second.isBound()) return false;
-    for (auto& group : it->second.things)
-        for (auto& thing : group.second)
-            if (thing.second.actorNodeString == key) return true;
-    return false;
-}
+// -1 = unknown, 0 = not simulated, 1 = simulated
+virtual int GetPhysicsState(Actor* actor, const char* nodeName) = 0;
 ```
 
-If it's easy, an exported C function for SKSE plugins (for example
-`int CBPC_GetPhysicsState(UInt32 formID, const char* node)` returning -1 unknown,
-0 not simulated, 1 simulated) would also let plugins query without going through
-Papyrus. That helps right after a save load, when the Papyrus VM is busy.
+"Simulated" would mean CBPC is tracking that bone on that actor, and it isn't stopped
+or paused. A Papyrus version would be welcome too, but the plugin interface matters
+most, because Papyrus can be busy right after a load.
 
-SPS would treat it as optional: use it when present, and keep today's behaviour
-when it isn't. Users who don't run SPS aren't affected.
+It would also help after loading a save. CBPC clears its stopped bones then, so a mod
+that stopped one has to stop it again, and a query would let it check first.
 
-One related observation, in case it's useful: `ActorNodeStoppedPhysicsMap` is
-cleared on Main Menu and on PostLoadGame. That makes sense, but it means any
-mod that stopped a node has to stop it again after every load. A query like the
-one above would let such mods check that cheaply.
+SPS would treat this as optional and keep working as it does now without it.
 
-Thanks for considering it. CBPC is a great mod.
+If the answer to either is no, that's fine, and I'll respect it. Thanks for reading,
+and for CBPC.
 
 snowman12356 (Schlong Physics Swapper)

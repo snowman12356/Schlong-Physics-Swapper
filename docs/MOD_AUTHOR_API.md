@@ -206,7 +206,7 @@ NPC events come from SPS's NPC service tick (about once a second), on the game t
 so they are not instant. The role comes from OStim first, then SexLab's directional
 interactions (the same test the player role uses). A scene that only OSL Aroused
 reports, or that runs on classic SexLab, has no role, so `role` stays `Unknown`. NPC reads need the matching SPS Papyrus
-bridges (`SPS_PositionBridge` v7; `SPS_SexLabBridge` v6 or newer for SexLab; the optional
+bridges (`SPS_PositionBridge` v8; `SPS_SexLabBridge` v6 or newer for SexLab; the optional
 `SPS_OStimBridge` v4 for OStim). With an
 older bridge, NPC scene and role reads stay `NotReady`.
 
@@ -336,7 +336,12 @@ if (api && api->IsActorSupported(SPS::API::kPlayerFormID)) {
 ```
 
 SPS waits briefly for the reset to settle, then re-confirms its already-chosen
-SMP or CBPC owner once. It does not change arousal, scene role, settings, or
+SMP or CBPC owner once. While the player is soft it also rebuilds SMP's resting
+pose once any scene is over, because the external rebuild took its rest from the
+live pose. That rebuild reloads the player's SMP meshes, so do not answer it with
+another notification: after three, SPS only checks the owner until 60 seconds
+pass without one.
+A notification does not change arousal, scene role, settings, or
 erect angle. Check the `ResetNotification` capability before using this member
 when supporting future API versions.
 

@@ -1,6 +1,5 @@
-# Schlong Physics Swapper 2.3.0.8
+# Schlong Physics Swapper 2.3.0.9
 
-Local development build, not a published release; see the GitHub releases for the latest published version.
 Optional NPC support is on the **NPCs** page and is off by default.
 
 Native SKSE plugin for compatible SOS six-bone schlongs. Faster HDT-SMP owns
@@ -35,7 +34,7 @@ terms of that licence. In practice that means:
 Please link to the original GitHub or Nexus page where practical. Third-party
 projects used through public compatibility interfaces remain under their
 respective licences; see [THIRD_PARTY.md](THIRD_PARTY.md). The optional OSL
-Aroused 2.9.0-to-2.9.2 compatibility file is distributed under OSL Aroused's
+Aroused 2.9.0 compatibility file is distributed under OSL Aroused's
 Unlicense.
 
 The author may participate in Nexus Mods' Donation Points programme. This does
@@ -59,7 +58,7 @@ Editor may stay installed; disable only its schlong controls if it starts
 changing the same physics as SPS. Auto Physics Reset is optional; disable its
 overlapping load, cell or scene triggers if it changes SPS's chosen state.
 
-Schlongs of Skyrim AE is supported. SPS calls only SOS AE's read-only addon and rank
+Schlongs of Skyrim AE 4.0 or newer is supported. SPS calls only SOS AE's read-only addon and rank
 getters. Schlongs of Skyrim AE 4.0.0 removed `SOSAE_SKSE.SetSchlongBend`, so SPS sets the angle through
 the animation events SOS still ships, `SOSBend-9` (lowest) to `SOSBend9`
 (highest), using the same mapping as SOS's own code. Legacy SOS and TNG use the
@@ -78,14 +77,13 @@ OSL Aroused is supported through its native arousal interface. Leave OSL's
 **Enable SOS** option disabled so its arousal-based position changes do not
 compete with SPS for the player. This also disables OSL's automatic SOS angles
 for NPCs outside scenes; SexLab and OStim scene animations still control their
-participants normally. Users who remain on OSL 2.9.0 through 2.9.2 can instead
+participants normally. Users who remain on OSL 2.9.0 can instead
 select the clearly labelled legacy FOMOD option. That optional script
 excludes only the player and retains the old OSL NPC angle behavior. It must not
-be installed with OSL 2.9.3 or newer, where angle control moved into OSL's DLL.
+be installed with OSL 2.9.2 or newer, where angle control moved into OSL's DLL.
 
-SLO Aroused NG is supported by reading its standard cached `sla_Arousal`
-value. This avoids adding a repeating Papyrus request to busy load orders. When
-using SLO, leave its **Use SOS** option disabled so it does not send competing
+SLO Aroused NG is supported by reading the player's value from its DLL about once
+a second, with its `sla_Arousal` faction as fallback and for NPCs. When using SLO, leave its **Use SOS** option disabled so it does not send competing
 `SOSFlaccid`/`SOSBend` events. SPS does not replace SLO's native DLL.
 
 Classic SexLab Aroused Redux is supported as a fallback by reading the
@@ -111,7 +109,8 @@ Unknown or unregistered stages keep the current engine by default, preventing
 visible pops; with the original (classic) SexLab Framework, which reports no
 roles, they use CBPC (erect). The "unknown role" setting can force either. Normal arousal control resumes after a configurable delay.
 
-OStim Standalone support is optional and experimental. When its FOMOD option is
+OStim Standalone support is optional and experimental, and needs OStim API 7.3.5c
+or newer. When its FOMOD option is
 installed, SPS listens for player OStim scenes and checks whether the player is
 on top or on the bottom. Top/penetrating uses CBPC. Bottom/receiving follows the
 same user choice as SexLab: keep the pre-scene state, follow arousal, always use
@@ -154,7 +153,7 @@ so they cannot race each other on replacement genital nodes.
 
 ## Mod-author compatibility API
 
-SPS exposes an optional native API (V1-V5) for other SKSE plugins: read
+SPS exposes an optional native API (V1-V6) for other SKSE plugins: read
 physics, arousal and scene state, temporarily hold SMP or CBPC, receive
 state-change notifications and report physics resets. Later versions add
 NPC reads. No new requirement is added for players. See
@@ -214,9 +213,9 @@ more gravity on the shaft and balls). The supplied profiles work with
 compatible SOS, TNG and UBE six-bone meshes; only choose the SOFTBODY profile
 when GT SOFTBODY 3.37.2 is installed.
 The current OSL, SLO NG and Redux choices install no extra SPS compatibility
-file; leave each arousal mod's SOS position option disabled. OSL 2.9.0 through
-2.9.2 has a separate legacy option that installs the old player-only override. If
-updating to OSL 2.9.3 or newer, replace the old SPS mod rather than merging the
+file; leave each arousal mod's SOS position option disabled. OSL 2.9.0
+has a separate legacy option that installs the old player-only override. If
+updating to OSL 2.9.2 or newer, replace the old SPS mod rather than merging the
 new archive into it so that override is removed. A separate optional choice
 installs the experimental OStim role bridge. SOS AE, legacy SOS and TNG all use
 the same SPS core DLL. New users can install the recommended settings; updating
@@ -256,10 +255,10 @@ Physics Editor and Auto Physics Reset notices are shown on the in-game
 - A 5-point default hysteresis keeps ownership stable around the threshold.
 - About 10 seconds after loading a save or starting a new game, SPS resets the
   player's SMP once and then restores the correct soft/erect state. This can be
-  turned off or delayed on the Advanced page.
+  turned off or delayed in the settings file (`[Reliability]`).
 - Handoffs are only marked successful when both external Papyrus APIs accept
-  every request. Failed handoffs are retried and the last confirmed state is
-  restored on a best-effort basis.
+  every request. After a failed handoff the owner counts as unknown and
+  SPS retries the current choice.
 - A switch cooldown prevents rapid ownership changes.
 - After a handoff, mesh change, or notified external physics reset, SPS runs a
   short bounded confirmation that restores the selected owner if needed. It
@@ -278,12 +277,10 @@ Physics Editor and Auto Physics Reset notices are shown on the in-game
 - Settings are global in the INI and are shared by all characters and saves.
 - Player skeleton updates queue one delayed position repair for outfit/body swaps
   without forcing a complete physics handoff.
-- Procedural Penis Animations is detected at runtime. During an active SexLab
-  scene it owns the genital position; this mod restores the selected SOS angle
-  after the scene instead of fighting over the same bones.
 - Arousal queries stop while the plugin is disabled or a physics engine is forced.
-- No ESP, quests or SkyUI dependency beyond Menu Framework. Per-save NPC settings
-  and futa choices are stored in the SKSE co-save.
+- No ESP, quests or SkyUI dependency beyond Menu Framework. The managed NPC list
+  and futa choices are stored in the SKSE co-save; each NPC's options are in
+  `SchlongPhysicsSwapper_NPCs.ini`.
 
 ## Installation
 
@@ -293,13 +290,13 @@ Physics Editor and Auto Physics Reset notices are shown on the in-game
 3. Ensure **Schlong Physics Swapper** wins conflicts for its two `ZZZ` CBPC
    files. OSL Aroused users must turn off **Enable SOS**; SLO Aroused NG users
    must turn off **Use SOS**; Redux users must turn off **Enable SOS**. The only
-   exception is the legacy OSL 2.9.0-to-2.9.2 installer option, which provides
+   exception is the legacy OSL 2.9.0 installer option, which provides
    its own player exclusion.
 4. Start Skyrim through SKSE and open the Schlong Physics Swapper section in
    SKSE Menu Framework.
 
 The public archive contains the SKSE DLL, INI template, dedicated CBPC files,
-an optional OSL 2.9.0-to-2.9.2 compatibility script, the SPS author's optional
+an optional OSL 2.9.0 compatibility script, the SPS author's optional
 six-bone SMP XML, and an opt-in combined SOFTBODY 3.37.2 SMP XML set. It does
 not contain an ESP, body meshes or any other OSL files.
 

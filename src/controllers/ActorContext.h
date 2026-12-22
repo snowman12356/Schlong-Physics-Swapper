@@ -25,6 +25,10 @@ struct PhysicsOwnershipState {
     std::atomic<std::uint64_t> requestGeneration{ 0 };
     std::atomic<int> lastDynamicBonesBefore{ -1 };
     std::atomic<unsigned> smpDriftDetections{ 0 };
+    // The last owner a completed switch confirmed was CBPC. Unlike known, a
+    // failed or superseded transaction keeps it, so the retried fall still
+    // counts as a fall. Cleared only for a new session.
+    std::atomic<bool> lastConfirmedCBPC{ false };
 };
 
 struct PositionState {
@@ -84,6 +88,7 @@ struct RecoveryState {
 struct SpontaneousState {
     std::atomic<std::int64_t> randomNextMs{ 0 };
     std::atomic<std::int64_t> randomUntilMs{ 0 };
+    std::atomic<std::int64_t> randomLengthMs{ 0 };
     std::atomic<bool> randomManualTest{ false };
     std::atomic<std::int64_t> refractoryUntilMs{ 0 };
     std::atomic<std::int64_t> morningDueMs{ 0 };

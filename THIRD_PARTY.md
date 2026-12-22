@@ -33,7 +33,7 @@ The optional `OSLAroused_Main.psc` is derived from the public OSL Aroused 2.9.0
 source at <https://github.com/ozooma10/OSLAroused>. It adds one player check to
 the old Papyrus `UpdateSOSPosition` function, preventing OSL from sending player
 `SOSFlaccid`/`SOSBend` events while retaining NPC behavior. It is offered only
-for OSL Aroused 2.9.0 through 2.9.2 and must not be installed with OSL 2.9.3 or
+for OSL Aroused 2.9.0 and must not be installed with OSL 2.9.2 or
 newer, where SOS position control moved into the native DLL.
 
 OSL Aroused is released under the Unlicense. A verbatim copy is included at

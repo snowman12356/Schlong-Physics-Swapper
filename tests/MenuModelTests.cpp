@@ -51,7 +51,8 @@ Settings Changed()
     s.arousalBasedErection = !s.arousalBasedErection;
     s.erectionStartArousal = 31.0F;
     s.erectionDurationMs = 7000;
-    s.softeningDurationMs = 8000;
+    s.softeningDurationMs = 9000;
+    s.realisticTiming = !s.realisticTiming;
     s.randomErections = !s.randomErections;
     s.randomErectionMinMinutes = 7;
     s.randomErectionMaxMinutes = 77;

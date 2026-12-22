@@ -1,27 +1,5 @@
 # Implementation and validation
 
-## Why the switch works
-
-FSMP's `TogglePhysics(actor, bones, on)` changes the selected Bullet rigid
-bodies between dynamic and kinematic state. With `on = false`, FSMP stops
-simulating those bodies and follows the skeleton pose, allowing CBPC to supply
-that pose. With `on = true`, FSMP resumes simulation and clears stale velocity
-to avoid an explosive transition.
-
-The controller explicitly calls CBPC's per-node `StopPhysics` before enabling
-SMP and `StartPhysics` after disabling SMP. The order prevents a transition
-frame in which both engines own the same dynamic chain.
-
-The bundled late-loading CBPC map assigns aliases `UBEPS01` through `UBEPS06`
-to:
-
-1. `NPC Genitals01 [Gen01]`
-2. `NPC Genitals02 [Gen02]`
-3. `NPC Genitals03 [Gen03]`
-4. `NPC Genitals04 [Gen04]`
-5. `NPC Genitals05 [Gen05]`
-6. `NPC Genitals06 [Gen06]`
-
 `NPC GenitalsBase [GenBase]` is mass-zero in the installed SMP XML and is not
 toggled. Scrotum nodes are also excluded because the active CBPC SOS mapping
 does not drive them.
@@ -85,7 +63,13 @@ after waits and before engine mutations. Native cancellation invalidates the
 token but retains an executing stack's lease until it returns. A token from a
 previous save/process cannot enter a new operation. A queued SKSE barrier
 follows FSMP's reset task; only then does the 750 ms settling delay begin.
-Equipment release, settling and reacquisition use the same operation. The FSMP bridge version must match the DLL before it dispatches ownership work.
+The FSMP bridge version must match the DLL before it dispatches ownership work.
+The one exception is the CBPC release after a load (`ReleasePlayerCBPC`), which is
+sent alongside the version query: CBPC forgets its stop flags on every load, and
+waiting for that answer left CBPC running next to SMP for seconds. A bridge without
+that function runs nothing. In the first 30 seconds after a load a queued request
+may wait 15 seconds instead of 5, because a cancelled one only rejoins the back of
+the same script queue.
 
 An execution clock excludes game inactivity, frozen-VM periods and paused
 menus. It is used consistently by queries, ownership, recovery and timed
@@ -140,8 +124,7 @@ attached" remains an accepted command, never a verified condition.
 
 `SetActorOwnerV3(String token, Bool useCBPC, Int preparation)` serves
 explicitly managed NPCs. It returns the same `Int[4]` read-back as the player
-path, so NPC switching has the same evidence and the same limits: only the
-disable direction proves anything, and CBPC attachment stays an accepted command.
+path, so NPC switching has the same evidence and the same limits.
 
 It deliberately omits the player-only SOS flaccid event and soft-pose bend in
 `SetPlayerOwnerV3`; those follow player settings and would overwrite an NPC's own

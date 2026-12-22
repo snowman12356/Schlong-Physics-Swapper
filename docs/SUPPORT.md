@@ -28,8 +28,8 @@ does not compete with SPS: turn off **Enable SOS** in OSL Aroused or classic
 SexLab Aroused Redux, and turn off **Use SOS** in SLO Aroused NG. OSL's switch
 is currently global, so this also disables its automatic NPC angles outside
 scenes; SexLab and OStim scene animations are unaffected. Users remaining on
-OSL 2.9.0 through 2.9.2 may select the legacy OSL FOMOD option instead; never install
-that script override with OSL 2.9.3 or newer.
+OSL 2.9.0 may select the legacy OSL FOMOD option instead; never install
+that script override with OSL 2.9.2 or newer.
 
 SOFTBODY is detected automatically. SPS waits for its SexLab/OStim genital XML
 reloads to finish and then restores the selected physics owner. Most users
@@ -71,7 +71,8 @@ bridge scripts together.
 - `SPS-010`: A physics handoff failed.
 - `SPS-011`: A position update failed or recovery stopped.
 - `SPS-012`: A report or capture file could not be saved.
-- `SPS-013`: The SPS SexLab role bridge is missing.
+- `SPS-013`: The SPS SexLab or identity bridge is missing or does not match the
+  DLL. Reinstall the DLL and scripts together.
 - `SPS-014`: Physics Editor is loaded. It may stay installed, but its schlong
   controls can overlap SPS.
 - `SPS-015`: OStim is installed but the optional SPS OStim bridge is missing.
@@ -92,12 +93,5 @@ bridge scripts together.
 - `SPS-023`: GPU SMP Physics NG is loaded. It claims chain meshes, and FSMP's
   per-bone switch may not reach a mesh it owns, so SMP can look unproven on the
   shaft. In its menu (Claims page) keep the schlong XML files with hdtSMP64.
-
-## Suggested pinned Nexus post
-
-If something is not working, please open the mod's **Help** page,
-check the setup and save a report. For problems you can repeat, record the next
-30 seconds and reproduce the issue before the timer ends.
-Attach the resulting text file with your schlong addon, Skyrim version and a
-short description of what happened. Screenshots are welcome, but the report is
-usually much more useful.
+- `SPS-024`: Faster HDT-SMP does not react when SPS switches the player's shaft,
+  so SMP may keep moving it while erect.

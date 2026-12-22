@@ -43,13 +43,14 @@ Settings ReadSettings(CSimpleIniA& ini)
     settings.erectionStartArousal = std::clamp(static_cast<float>(ini.GetDoubleValue("NaturalBehaviour", "ErectionStartArousal", 20)), 0.0F, 99.0F);
     // 30 s allows a full 20-stage walk at a slow, visible pace. The old 10 s
     // ceiling made the smoothest setting people actually wanted impossible.
-    settings.erectionDurationMs = std::clamp(static_cast<int>(ini.GetLongValue("Position", "ErectionDurationMilliseconds", 3000)), 500, 30000);
-    settings.softeningDurationMs = std::clamp(static_cast<int>(ini.GetLongValue("Position", "SofteningDurationMilliseconds", 5000)), 500, 30000);
+    settings.erectionDurationMs = std::clamp(static_cast<int>(ini.GetLongValue("Position", "ErectionDurationMilliseconds", 8000)), 500, 30000);
+    settings.softeningDurationMs = std::clamp(static_cast<int>(ini.GetLongValue("Position", "SofteningDurationMilliseconds", 8000)), 500, 30000);
     settings.randomErections = ini.GetBoolValue("NaturalBehaviour", "RandomErections", false);
     settings.randomErectionMinMinutes = std::clamp(static_cast<int>(ini.GetLongValue("NaturalBehaviour", "RandomMinimumMinutes", 15)), 1, 180);
     settings.randomErectionMaxMinutes = std::clamp(static_cast<int>(ini.GetLongValue("NaturalBehaviour", "RandomMaximumMinutes", 45)), settings.randomErectionMinMinutes, 360);
     settings.randomErectionDurationSeconds = std::clamp(static_cast<int>(ini.GetLongValue("NaturalBehaviour", "RandomDurationSeconds", 60)), 5, 600);
     settings.randomErectionSafeMoments = ini.GetBoolValue("NaturalBehaviour", "RandomSafeMomentsOnly", true);
+    settings.realisticTiming = ini.GetBoolValue("NaturalBehaviour", "RealisticTiming", false);
     settings.spontaneousRefractory = ini.GetBoolValue("NaturalBehaviour", "SpontaneousRefractory", true);
     settings.refractoryMinutes = std::clamp(static_cast<int>(ini.GetLongValue("NaturalBehaviour", "RefractoryMinutes", 5)), 1, 60);
     settings.morningErections = ini.GetBoolValue("NaturalBehaviour", "MorningErections", false);
@@ -101,29 +102,17 @@ SettingsLoadResult LoadSettings(
 // written with comments only where the key is new: SimpleIni keeps whatever the
 // existing file says for a key it already knows about.
 //
-// The table below is the single list of section/key pairs. Recording them as
-// they are applied means the shipped template can be checked against this
-// build without a second hand-maintained list drifting out of date.
-std::vector<std::string> recordedKeys;
-std::once_flag recordedKeysOnce;
-
-void RememberKey(const char* section, const char* key)
-{
-    recordedKeys.push_back(std::string(section) + "|" + key);
-}
-
+// This is the single list of section/key pairs; SettingsKeyNames reads it back,
+// so the shipped template can be checked without a second hand-kept list.
 void ApplySettingsToIni(CSimpleIniA& ini, const Settings& settings)
 {
     const auto setBool = [&ini](const char* section, const char* key, bool value, const char* comment = nullptr) {
-        RememberKey(section, key);
         ini.SetBoolValue(section, key, value, comment);
     };
     const auto setLong = [&ini](const char* section, const char* key, long value, const char* comment = nullptr) {
-        RememberKey(section, key);
         ini.SetLongValue(section, key, value, comment);
     };
     const auto setDouble = [&ini](const char* section, const char* key, double value, const char* comment = nullptr) {
-        RememberKey(section, key);
         ini.SetDoubleValue(section, key, value, comment);
     };
 
@@ -169,6 +158,7 @@ void ApplySettingsToIni(CSimpleIniA& ini, const Settings& settings)
     setLong("NaturalBehaviour", "RandomMaximumMinutes", settings.randomErectionMaxMinutes);
     setLong("NaturalBehaviour", "RandomDurationSeconds", settings.randomErectionDurationSeconds);
     setBool("NaturalBehaviour", "RandomSafeMomentsOnly", settings.randomErectionSafeMoments);
+    setBool("NaturalBehaviour", "RealisticTiming", settings.realisticTiming);
     setBool("NaturalBehaviour", "SpontaneousRefractory", settings.spontaneousRefractory);
     setLong("NaturalBehaviour", "RefractoryMinutes", settings.refractoryMinutes);
     setBool("NaturalBehaviour", "MorningErections", settings.morningErections);
@@ -178,12 +168,18 @@ void ApplySettingsToIni(CSimpleIniA& ini, const Settings& settings)
 
 std::vector<std::string> SettingsKeyNames()
 {
-    std::call_once(recordedKeysOnce, [] {
-        CSimpleIniA scratch;
-        scratch.SetUnicode();
-        ApplySettingsToIni(scratch, Settings{});
-    });
-    return recordedKeys;
+    CSimpleIniA scratch;
+    scratch.SetUnicode();
+    ApplySettingsToIni(scratch, Settings{});
+    std::vector<std::string> names;
+    CSimpleIniA::TNamesDepend sections;
+    scratch.GetAllSections(sections);
+    for (const auto& section : sections) {
+        CSimpleIniA::TNamesDepend keys;
+        scratch.GetAllKeys(section.pItem, keys);
+        for (const auto& key : keys) names.push_back(std::string(section.pItem) + "|" + key.pItem);
+    }
+    return names;
 }
 
 bool SaveSettings(const std::filesystem::path& path, const Settings& settings, bool clearLegacyMarker)

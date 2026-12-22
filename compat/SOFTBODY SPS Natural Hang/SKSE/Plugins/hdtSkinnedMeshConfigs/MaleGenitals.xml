@@ -24,7 +24,6 @@
     <bone name="NPC R Breast"/>
     <bone name="NPC L Breast"/>
 
-   //futa
    <bone name="NPC Spine1 [Spn1]"/>
     <bone name="NPC Spine [Spn0]"/>
     <bone name="NPC Belly"/>
@@ -45,13 +44,11 @@
     <bone name="NPC RT Anus2"/>
     <bone name="NPC LB Anus2"/>
     <bone name="NPC RB Anus2"/>
-    //male
     <bone name="NPC Pelvis [Pelv]"/>
     <bone name="NPC L Thigh [LThg]"/>
     <bone name="NPC R Thigh [RThg]"/>
     <bone name="NPC L Hand [LHnd]"/>
     <bone name="NPC R Hand [RHnd]"/>
-    //wof
     <bone name="NPC R Thigh [LThg]"/>
 
 

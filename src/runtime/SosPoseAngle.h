@@ -41,14 +41,6 @@ struct Tilt {
 
 Tilt ResolveTilt(int bend, float degreesAtMaxBend = kDegreesAtMaxBend);
 
-struct PoseState {
-    bool boneFound{ false };
-    bool posed{ false };
-    bool captured{ false };
-    int bend{ 0 };
-    float degrees{ 0.0F };
-};
-
 // Applies the tilt to GenBase. The base orientation is captured the first time
 // the bone is seen and reused afterwards, which makes this idempotent: the
 // result depends on bend alone and repeated calls cannot accumulate. Returns
@@ -56,24 +48,11 @@ struct PoseState {
 // never reported as an applied pose.
 bool Apply(RE::Actor* actor, int bend, float degreesAtMaxBend = kDegreesAtMaxBend);
 
-// Restores the captured base orientation. Safe to call when no pose is recorded.
-bool Clear(RE::Actor* actor);
-
-// Drops the captured base so the next Apply re-reads the current pose. Needed
-// after a deliberate clip change or while tuning, never during normal ticks.
-bool Recapture(RE::Actor* actor);
-
 // Releases bookkeeping for an actor whose 3D is gone. Must be called on unload
 // so a freed node address cannot be mistaken for a live bone.
 void Forget(std::uint32_t formID);
 
 void ForgetAll();
-
-PoseState ReadState(RE::Actor* actor);
-
-// Diagnostic: logs the resolved bone frame once per skeleton so the pitch axis
-// and sign can be confirmed in game before the mode is trusted.
-void LogBoneFrame(RE::Actor* actor);
 
 // Sets the degrees-at-max-bend used when a Papyrus caller passes -1, so the
 // native path follows Position/PoseAngleDegrees instead of a compiled constant.
